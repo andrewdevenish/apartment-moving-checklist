@@ -1465,16 +1465,18 @@ const seed=[["Twin mattress",
 const KEY="apartmentMoveMaster.v5", OLD_KEYS=["apartmentMoveMaster.v4",
 "apartmentMoveMaster.v3",
 "apartmentMoveMaster.v2"];
-const STATUSES=["Have it / bringing",
+const STATUSES=["Done / arranged",
+"Packed",
+"Have it / bringing",
 "Roommate has it / provided",
+"In progress",
 "Need to buy",
+"Need to prepare",
+"Need to confirm",
 "Confirm with roommate",
 "Need to check apartment",
 "Need to check",
 "Need to decide",
-"Need to prepare",
-"Need to confirm",
-"Done / arranged",
 "Not bringing",
 "Optional"];
 const ESTIMATES= {
@@ -1509,14 +1511,14 @@ function initialize(){
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data));queueCloudSave();}catch(e){notify("Could not save in this browser. Export a backup to protect your changes.")}}
 function notify(msg){const t=$("toast");t.textContent=msg;t.classList.remove("hidden");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add("hidden"),2400)}
-function statusClass(s){if(["Have it / bringing","Roommate has it / provided","Done / arranged","Not bringing"].includes(s))return "owned";if(s==="Need to buy")return "buy";if(["Need to prepare","Need to decide"].includes(s))return "ready";return "check"}
+function statusClass(s){if(["Have it / bringing","Roommate has it / provided","Done / arranged","Packed","Not bringing"].includes(s))return "owned";if(s==="Need to buy")return "buy";if(["Need to prepare","Need to decide","In progress"].includes(s))return "ready";return "check"}
 function setup(){
  $("istat").innerHTML=STATUSES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
  $("statusFilter").innerHTML='<option value="">All statuses</option>'+STATUSES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
 }
 // Rebuild the visible checklist and dashboard from application state.
 function refreshProgress(){
- const n=data.length,have=data.filter(x=>x.status==="Have it / bringing").length,buy=data.filter(x=>x.status==="Need to buy").length,confirm=data.filter(x=>["Confirm with roommate","Need to check apartment","Need to check","Need to confirm"].includes(x.status)).length,decide=data.filter(x=>["Need to decide","Need to prepare"].includes(x.status)).length,resolved=data.filter(x=>["Have it / bringing","Roommate has it / provided","Done / arranged","Not bringing"].includes(x.status)).length;
+ const n=data.length,have=data.filter(x=>x.status==="Have it / bringing").length,buy=data.filter(x=>x.status==="Need to buy").length,confirm=data.filter(x=>["Confirm with roommate","Need to check apartment","Need to check","Need to confirm"].includes(x.status)).length,decide=data.filter(x=>["Need to decide","Need to prepare"].includes(x.status)).length,resolved=data.filter(x=>["Have it / bringing","Roommate has it / provided","Done / arranged","Packed","Not bringing"].includes(x.status)).length;
  $("total").textContent=n;$("have").textContent=have;$("buy").textContent=buy;$("confirm").textContent=confirm;$("decide").textContent=decide;$("resolved").textContent=resolved;
  updateCostSummary();
  const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
