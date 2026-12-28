@@ -17,7 +17,9 @@ cross-device synchronization.
 │   ├── grouping.js     # Group labels, group ordering, saved view preferences
 │   ├── costs.js        # CAD formatting, totals, and cost-field event handling
 │   ├── drag.js         # Same-category pointer and button-based reordering
-│   └── firebase.js     # Firebase SDK imports and project initialization
+│   ├── firebase.js     # Firebase SDK imports and project initialization
+│   └── workspaces.js   # Shared-list merging and invitation URL helpers
+├── firestore.rules     # Access rules for private and shared planner data
 └── assets/             # Logo, header, and background artwork
 ```
 
@@ -35,8 +37,10 @@ cross-device synchronization.
 - **Change drag behaviour:** edit `js/drag.js`. Keep drag targets restricted to
   the source item's category.
 - **Change authentication or Firebase setup:** edit `js/firebase.js` and the
-  cloud-coordination section near the top of `js/app.js`. Do not change the
-  Firestore path or document format without an explicit migration plan.
+  cloud-coordination section near the top of `js/app.js`.
+- **Change shared-list merging or invite URL helpers:** edit `js/workspaces.js`.
+- **Change Firestore permissions:** edit `firestore.rules`, then publish the same
+  rules in the Firebase Console. Keep private checklist access restricted to its owner.
 - **Change layout, colours, or mobile/print presentation:** edit
   `css/styles.css`.
 - **Change page structure or element IDs:** edit `index.html`. Keep IDs
@@ -48,10 +52,12 @@ cross-device synchronization.
 The app imports small helpers from the feature modules. There is no build step or
 package manager: GitHub Pages can serve these files directly.
 
-The browser storage key and Firestore document path are intentionally unchanged.
-Checklist records continue to be stored at
-`users/{userId}/checklist/current`, with the existing `items`, `updatedAt`,
-and `schemaVersion` fields. This refactor changes organization, not the data model.
+The existing private checklist path remains unchanged:
+`users/{userId}/checklist/current`, with its existing `items`, `updatedAt`,
+and `schemaVersion` fields. Shared checklists live separately at
+`workspaces/{workspaceId}/checklist/current`; membership and invitation records
+are stored in workspace subcollections. Creating a shared planner copies the private
+list into the new path and does not move or overwrite the original.
 
 ## Development notes
 
