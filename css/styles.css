@@ -96,6 +96,24 @@ h1 {
   flex-wrap:wrap;
   gap:8px
 }
+
+/* Keep the primary add action within reach while the checklist is scrolled. */
+.actions #add {
+  position:fixed;
+  top:max(14px, env(safe-area-inset-top));
+  right:max(16px, calc((100vw - 1240px) / 2 + 18px));
+  z-index:1000;
+  box-shadow:0 6px 20px rgba(0,0,0,.28);
+  transition:transform .16s ease, box-shadow .16s ease
+}
+.actions #add:hover {
+  transform:translateY(-1px);
+  box-shadow:0 9px 24px rgba(0,0,0,.34)
+}
+.actions #add:focus-visible {
+  outline:3px solid #fff;
+  outline-offset:3px
+}
 .btn {
   border:1px solid var(--line);
   border-radius:10px;
@@ -757,6 +775,10 @@ dialog::backdrop {
   }
 }
 @media(max-width:650px) {
+  .actions #add {
+    top:max(12px, env(safe-area-inset-top));
+    right:12px
+  }
   .wrap {
     padding:18px 12px 40px
   }
