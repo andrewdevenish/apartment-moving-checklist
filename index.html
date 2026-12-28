@@ -460,6 +460,48 @@ h1 {
   outline:2px solid #8abcf0;
   outline-offset:2px
 }
+.drag-handle {
+  position:relative;
+  z-index:1;
+  transition:transform .16s cubic-bezier(.2,.8,.2,1),box-shadow .16s ease,background-color .16s ease,border-color .16s ease
+}
+.drag-handle.is-armed {
+  z-index:6;
+  transform:translateY(-5px) scale(1.24);
+  transform-origin:center;
+  background:var(--drop-wash);
+  border-color:var(--drop-accent);
+  color:#087d74;
+  box-shadow:0 0 0 4px rgba(0,191,174,.19),0 8px 20px rgba(0,22,42,.28)
+}
+.reorder-tools.is-armed {
+  position:relative;
+  z-index:6
+}
+.drag-ghost {
+  position:fixed!important;
+  left:0!important;
+  top:0!important;
+  z-index:10000!important;
+  margin:0!important;
+  pointer-events:none!important;
+  opacity:.86!important;
+  background:rgba(255,255,255,.93)!important;
+  border:2px solid var(--drop-accent)!important;
+  box-shadow:0 18px 46px rgba(0,12,30,.38),0 0 0 1px rgba(255,255,255,.85)!important;
+  transform-origin:top left;
+  transition:none!important;
+  will-change:transform;
+  backdrop-filter:blur(3px);
+  -webkit-backdrop-filter:blur(3px)
+}
+.drag-ghost .move-buttons {
+  display:none!important
+}
+@media (prefers-reduced-motion:reduce) {
+  .drag-handle { transition:none }
+  .drag-ghost { transition:none!important }
+}
 .move-buttons {
   display:flex;
   flex-direction:row;
@@ -849,7 +891,7 @@ dialog::backdrop {
 
 <div class="toolbar"><input id="search" placeholder="Search items, categories or notes…" aria-label="Search items"><select id="category" aria-label="Filter by category"><option value="">All categories</option></select><select id="statusFilter" aria-label="Filter by status"><option value="">All statuses</option></select><select id="sort" aria-label="Sort items"><option value="category">Sort by category</option><option value="priority">Sort by priority</option><option value="status">Sort by status</option><option value="name">Sort by name</option></select><button class="btn" id="suggestions" title="Show or hide items marked as assistant suggestions." aria-label="Show or hide assistant suggestions">Hide suggestions</button></div>
 <div class="group-tools"><label class="group-select" for="groupBy">Group items by <select id="groupBy" aria-label="Group items by"><option value="category">Category</option><option value="status">Status</option><option value="priority">Priority</option><option value="completion">Completion (resolved / not resolved)</option><option value="suggestions">Checklist type</option><option value="cost">Cost estimate</option></select></label><div class="group-actions"><button class="btn" type="button" id="collapseAll" title="Collapse every group currently shown by your filters.">Collapse all</button><button class="btn" type="button" id="expandAll" title="Expand every group currently shown by your filters.">Expand all</button></div></div>
-<p class="hint">Every item has its own <strong>Estimated cost (CAD)</strong> field beside it. Edit the amount there; the totals at the top update automatically. Starter amounts are rough planning estimates, not live store quotes. Use “Roommate has it / provided” when a shared item is already covered. When grouped and sorted by category, use the grip or the move buttons to reorder items within that category.</p>
+<p class="hint">Every item has its own <strong>Estimated cost (CAD)</strong> field beside it. Edit the amount there; the totals at the top update automatically. Starter amounts are rough planning estimates, not live store quotes. Use “Roommate has it / provided” when a shared item is already covered. When grouped and sorted by category, use the grip or the move buttons to reorder items within that category. On phones, press and hold the grip until it lifts, then drag.</p>
 <div id="list"></div>
 <p class="footer">Changes are saved locally and, when signed in, synchronized through your private cloud checklist. Export backup remains available as an independent safety copy.</p>
 </div>
@@ -1949,13 +1991,57 @@ function render(){
   let dragPointerId=null,draggedId=null,dragStarted=false;
   let dragStartX=0,dragStartY=0,dragPointerX=0,dragPointerY=0;
   let dragTargetId=null,dragInsertAfter=false,dragAutoScrollFrame=0;
+  let dragHoldTimer=0,dragArmed=false,dragRequiresHold=false;
+  let dragSourceHandle=null,dragGhost=null,dragGrabOffsetX=0,dragGrabOffsetY=0;
   const clearDragMarkers=()=>{
     document.querySelectorAll(".item").forEach(row=>row.classList.remove("drag-over-before","drag-over-after"));
   };
   const clearDragVisuals=()=>{
+    if(dragHoldTimer){
+      clearTimeout(dragHoldTimer);
+      dragHoldTimer=0;
+    }
+    if(dragGhost){
+      dragGhost.remove();
+      dragGhost=null;
+    }
     clearDragMarkers();
     document.querySelectorAll(".item").forEach(row=>row.classList.remove("dragging"));
-    document.querySelectorAll(".drag-handle").forEach(handle=>handle.classList.remove("is-dragging"));
+    document.querySelectorAll(".drag-handle").forEach(handle=>handle.classList.remove("is-dragging","is-armed"));
+    document.querySelectorAll(".reorder-tools").forEach(tools=>tools.classList.remove("is-armed"));
+  };
+  const positionDragGhost=(x,y)=>{
+    if(!dragGhost)return;
+    const width=dragGhost.offsetWidth||0,height=dragGhost.offsetHeight||0;
+    const maxLeft=Math.max(4,window.innerWidth-width-4);
+    const maxTop=Math.max(4,window.innerHeight-height-4);
+    const left=Math.max(4,Math.min(x-dragGrabOffsetX,maxLeft));
+    const top=Math.max(4,Math.min(y-dragGrabOffsetY,maxTop));
+    dragGhost.style.transform=`translate3d(${left}px,${top}px,0) rotate(1deg) scale(.985)`;
+  };
+  const createDragGhost=(handle,x,y)=>{
+    const row=handle.closest(".item[data-item-id]");
+    if(!row)return;
+    const rect=row.getBoundingClientRect();
+    dragGrabOffsetX=Math.max(0,Math.min(rect.width,x-rect.left));
+    dragGrabOffsetY=Math.max(0,Math.min(rect.height,y-rect.top));
+    const ghost=row.cloneNode(true);
+    ghost.classList.remove("dragging","drag-over-before","drag-over-after");
+    ghost.classList.add("drag-ghost");
+    ghost.removeAttribute("data-item-id");
+    ghost.setAttribute("aria-hidden","true");
+    ghost.querySelectorAll("[id]").forEach(element=>element.removeAttribute("id"));
+    ghost.querySelectorAll(".move-buttons").forEach(element=>element.remove());
+    ghost.querySelectorAll(".drag-handle").forEach(element=>element.classList.remove("is-armed","is-dragging"));
+    ghost.querySelectorAll("button,input,select,textarea,a").forEach(element=>{
+      element.tabIndex=-1;
+      if("disabled" in element)element.disabled=true;
+    });
+    ghost.style.width=`${rect.width}px`;
+    ghost.style.height=`${rect.height}px`;
+    document.body.appendChild(ghost);
+    dragGhost=ghost;
+    positionDragGhost(x,y);
   };
   const updateDragTarget=(x,y)=>{
     dragTargetId=null;
@@ -2004,6 +2090,7 @@ function render(){
     else if(dragPointerY>window.innerHeight-edge)scrollDelta=Math.ceil((dragPointerY-(window.innerHeight-edge))/edge*maxStep);
     if(scrollDelta){
       window.scrollBy(0,scrollDelta);
+      positionDragGhost(dragPointerX,dragPointerY);
       updateDragTarget(dragPointerX,dragPointerY);
     }
     dragAutoScrollFrame=requestAnimationFrame(autoScrollWhileDragging);
@@ -2023,8 +2110,13 @@ function render(){
     dragPointerId=null;
     draggedId=null;
     dragStarted=false;
+    dragArmed=false;
+    dragRequiresHold=false;
+    dragSourceHandle=null;
     dragTargetId=null;
     dragInsertAfter=false;
+    dragGrabOffsetX=0;
+    dragGrabOffsetY=0;
     if(commit&&sourceId&&targetId)reorderItemRelative(sourceId,targetId,insertAfter);
   };
   document.querySelectorAll(".drag-handle").forEach(handle=>{
@@ -2034,17 +2126,31 @@ function render(){
       if(!row)return;
       dragPointerId=event.pointerId;
       draggedId=row.dataset.itemId;
+      dragSourceHandle=handle;
       dragStartX=dragPointerX=event.clientX;
       dragStartY=dragPointerY=event.clientY;
       dragStarted=false;
       dragTargetId=null;
+      dragRequiresHold=event.pointerType!=="mouse";
+      dragArmed=!dragRequiresHold;
       handle.focus({preventScroll:true});
       try {
         handle.setPointerCapture(event.pointerId);
       } catch(error) {
         dragPointerId=null;
         draggedId=null;
+        dragSourceHandle=null;
         return;
+      }
+      if(dragRequiresHold){
+        const pointerId=event.pointerId;
+        dragHoldTimer=setTimeout(()=>{
+          if(dragPointerId!==pointerId||dragStarted||!dragSourceHandle)return;
+          dragHoldTimer=0;
+          dragArmed=true;
+          dragSourceHandle.classList.add("is-armed");
+          dragSourceHandle.closest(".reorder-tools")?.classList.add("is-armed");
+        },320);
       }
       event.preventDefault();
     };
@@ -2052,15 +2158,26 @@ function render(){
       if(event.pointerId!==dragPointerId)return;
       dragPointerX=event.clientX;
       dragPointerY=event.clientY;
-      if(!dragStarted&&Math.hypot(event.clientX-dragStartX,event.clientY-dragStartY)<6)return;
+      const distance=Math.hypot(event.clientX-dragStartX,event.clientY-dragStartY);
+      if(dragRequiresHold&&!dragArmed){
+        if(distance>12)finishPointerDrag(event,false);
+        return;
+      }
+      if(!dragStarted&&distance<6)return;
       if(!dragStarted){
+        if(dragHoldTimer){
+          clearTimeout(dragHoldTimer);
+          dragHoldTimer=0;
+        }
         dragStarted=true;
         handle.classList.add("is-dragging");
         handle.closest(".item").classList.add("dragging");
         document.body.classList.add("reordering");
+        createDragGhost(handle,dragPointerX,dragPointerY);
         dragAutoScrollFrame=requestAnimationFrame(autoScrollWhileDragging);
       }
       event.preventDefault();
+      positionDragGhost(dragPointerX,dragPointerY);
       updateDragTarget(dragPointerX,dragPointerY);
     };
     handle.onpointerup=event=>finishPointerDrag(event,true);
