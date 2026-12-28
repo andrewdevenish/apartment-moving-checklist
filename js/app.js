@@ -411,7 +411,21 @@ async function connectCloud(user) {
 
   try {
     await loadCloudDocument(PERSONAL_WORKSPACE, true);
-    await loadWorkspaceDirectory();
+
+    try {
+      await loadWorkspaceDirectory();
+    } catch (directoryError) {
+      // Keep established private sync working if the owner has not published
+      // the new shared-workspace rules in Firebase yet.
+      workspaceOptions = [];
+      refreshWorkspaceControls();
+      setCloudStatus(
+        "Private cloud sync is on",
+        "Your personal planner is connected. To enable shared planners, publish the firestore.rules file from this project in Firebase Console → Firestore Database → Rules.",
+        "Personal planner only"
+      );
+      return;
+    }
 
     if (pendingInvitation) {
       try {
