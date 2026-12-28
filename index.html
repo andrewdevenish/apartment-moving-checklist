@@ -1898,7 +1898,11 @@ function render(){
   let dragStartX=0,dragStartY=0,dragPointerX=0,dragPointerY=0;
   let dragTargetId=null,dragInsertAfter=false,dragAutoScrollFrame=0;
   const clearDragMarkers=()=>{
-    document.querySelectorAll(".item").forEach(row=>row.classList.remove("dragging","drag-over-before","drag-over-after"));
+    document.querySelectorAll(".item").forEach(row=>row.classList.remove("drag-over-before","drag-over-after"));
+  };
+  const clearDragVisuals=()=>{
+    clearDragMarkers();
+    document.querySelectorAll(".item").forEach(row=>row.classList.remove("dragging"));
     document.querySelectorAll(".drag-handle").forEach(handle=>handle.classList.remove("is-dragging"));
   };
   const updateDragTarget=(x,y)=>{
@@ -1963,7 +1967,7 @@ function render(){
     if(dragAutoScrollFrame)cancelAnimationFrame(dragAutoScrollFrame);
     dragAutoScrollFrame=0;
     document.body.classList.remove("reordering");
-    clearDragMarkers();
+    clearDragVisuals();
     dragPointerId=null;
     draggedId=null;
     dragStarted=false;
