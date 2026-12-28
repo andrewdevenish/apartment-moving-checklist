@@ -22,6 +22,8 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
   signOut
 } from "./firebase.js";
 
@@ -101,6 +103,7 @@ function setAuthControls(signedIn) {
   $("authPassword").classList.toggle("hidden", signedIn);
   $("signInBtn").classList.toggle("hidden", signedIn);
   $("createAccountBtn").classList.toggle("hidden", signedIn);
+  $("googleSignInBtn").classList.toggle("hidden", signedIn);
   $("signOutBtn").classList.toggle("hidden", !signedIn);
 }
 
@@ -950,6 +953,25 @@ $("authForm").onsubmit = async event => {
     $("authPassword").value = "";
   } catch (error) {
     setCloudStatus("Sign-in failed", error.message, "Not signed in");
+  }
+};
+
+
+$("googleSignInBtn").onclick = async () => {
+  try {
+    const provider = new GoogleAuthProvider();
+    await signInWithPopup(auth, provider);
+  } catch (error) {
+    const messages = {
+      "auth/popup-closed-by-user": "The Google sign-in window was closed before sign-in finished.",
+      "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.",
+      "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
+    };
+    setCloudStatus(
+      "Google sign-in failed",
+      messages[error.code] || error.message,
+      "Not signed in"
+    );
   }
 };
 
