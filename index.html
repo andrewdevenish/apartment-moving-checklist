@@ -594,6 +594,8 @@ import {
 import {
   getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+// Vercel deployments are isolated sandboxes; the GitHub Pages production site keeps cloud sync.
+const PREVIEW_MODE = location.hostname.endsWith(".vercel.app");
 // Firebase project configuration
 const firebaseConfig = {
   apiKey: "AIzaSyAgGv4r9XbKZCBD0ugze9nFRdUqFG8hC6Y", authDomain: "apartment-moving-checklist.firebaseapp.com", projectId: "apartment-moving-checklist", storageBucket: "apartment-moving-checklist.firebasestorage.app", messagingSenderId: "391688130612", appId: "1:391688130612:web:62ab6a6b062f94f10e7a61"
@@ -666,7 +668,7 @@ function setCloudStatus(heading,message,state) {
     setCloudStatus("Could not connect to cloud",err.message,"Not syncing");
   }
 } function queueCloudSave() {
-  if(!cloudUser||!cloudReady||applyingCloud)return;
+  if(PREVIEW_MODE||!cloudUser||!cloudReady||applyingCloud)return;
   clearTimeout(cloudWriteTimer);
   setCloudStatus("Cloud sync is on","Saving your latest changes…","Syncing…");
   cloudWriteTimer=setTimeout(async()=> {
@@ -1462,7 +1464,7 @@ const seed=[["Twin mattress",
 "Useful for documenting pre-existing damage and keeping appliance details for future maintenance. Avoid photographing private information belonging to others.",
 1]];
 // Local browser storage and checklist status definitions
-const KEY="apartmentMoveMaster.v5", OLD_KEYS=["apartmentMoveMaster.v4",
+const KEY=PREVIEW_MODE?"apartmentMoveMaster.preview.v5":"apartmentMoveMaster.v5", OLD_KEYS=PREVIEW_MODE?[]:["apartmentMoveMaster.v4",
 "apartmentMoveMaster.v3",
 "apartmentMoveMaster.v2"];
 const STATUSES=["Done / arranged",
@@ -1621,12 +1623,17 @@ $("authForm").onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAnd
 $("createAccountBtn").onclick=async()=>{try{await createUserWithEmailAndPassword(auth,$("authEmail").value.trim(),$("authPassword").value);$("authPassword").value="";}catch(err){setCloudStatus("Account creation failed",err.message,"Not signed in");}};
 $("signOutBtn").onclick=async()=>{if(cloudUnsubscribe){cloudUnsubscribe();cloudUnsubscribe=null;}cloudReady=false;cloudUser=null;await signOut(auth);setAuthControls(false);setCloudStatus("Signed out","This browser will keep its local copy. Sign in again to synchronize.","Local only");};
 setup();initialize();render();setAuthControls(false);
-document.addEventListener("focusout",event=>{
-  if(event.target && event.target.matches("input,select,textarea,button")){
-    setTimeout(applyPendingCloudItems,0);
-  }
-});
-onAuthStateChanged(auth,user=>{if(user)connectCloud(user);else{cloudUser=null;cloudReady=false;setAuthControls(false);if(!$("cloudHeading").textContent.startsWith("Signed out"))setCloudStatus("Cloud sync not connected","Sign in to sync this checklist between your devices. On first setup, use the device with your most up-to-date checklist.","Local changes are saved in this browser.");}});
+if(PREVIEW_MODE){
+  $("authForm").classList.add("hidden");
+  setCloudStatus("Preview sandbox · local only","This copy is isolated from your live checklist. Changes stay in this browser and are not sent to Firebase. Export a backup if you want to keep your test changes.","Sandbox · not syncing");
+} else {
+  document.addEventListener("focusout",event=>{
+    if(event.target && event.target.matches("input,select,textarea,button")){
+      setTimeout(applyPendingCloudItems,0);
+    }
+  });
+  onAuthStateChanged(auth,user=>{if(user)connectCloud(user);else{cloudUser=null;cloudReady=false;setAuthControls(false);if(!$("cloudHeading").textContent.startsWith("Signed out"))setCloudStatus("Cloud sync not connected","Sign in to sync this checklist between your devices. On first setup, use the device with your most up-to-date checklist.","Local changes are saved in this browser.");}});
+}
 </script>
 </body>
 </html>
