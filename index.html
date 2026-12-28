@@ -4,13 +4,529 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Apartment Moving Master Planner</title>
 <style>
-:root{--bg:#f3f5f7;--card:#fff;--ink:#202936;--muted:#687586;--line:#dce3ea;--blue:#315f88;--bluebg:#eaf1f7;--green:#28684e;--greenbg:#e8f3ed;--amber:#855b19;--amberbg:#fbf2df;--red:#914b4b;--redbg:#f8eded;--shadow:0 5px 18px #1423340a}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.48 system-ui,-apple-system,Segoe UI,sans-serif}.wrap{max-width:1240px;margin:auto;padding:24px 18px 56px}header{display:flex;justify-content:space-between;gap:18px;align-items:flex-start}.eyebrow{color:var(--blue);font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}h1{font-size:clamp(28px,4vw,39px);letter-spacing:-.045em;margin:3px 0 7px}.sub{color:var(--muted);margin:0;max-width:760px}.actions{display:flex;flex-wrap:wrap;gap:8px}.btn{border:1px solid var(--line);border-radius:10px;padding:10px 13px;background:#fff;color:var(--ink);font-weight:650;cursor:pointer}.btn:hover,.mini:hover{border-color:#9aabbc}.primary{background:var(--blue);border-color:var(--blue);color:#fff}.costbox{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin:18px 0 10px}.costmain{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow)}.costmain .num{font-size:clamp(27px,4vw,36px);font-weight:850;letter-spacing:-.04em}.costside{display:flex;flex-direction:column;justify-content:center;background:var(--bluebg);border:1px solid #d5e2ed;border-radius:14px;padding:14px}.costside .num{font-size:24px;font-weight:800}.cost-caption{font-size:12px;color:var(--muted);font-weight:650}.costline{display:inline-block;margin-left:7px;color:var(--green);font-size:12px;font-weight:750}.stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:10px 0 10px}.stat,.progressbox,.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow)}.num{font-size:24px;font-weight:800;line-height:1.2}.small{font-size:12px;color:var(--muted);font-weight:650}.progressbox{margin-top:10px}.bar{height:8px;background:#e7ebef;border-radius:20px;overflow:hidden;margin:10px 0 5px}.fill{height:100%;width:0;background:var(--green);transition:width .2s}.note{background:#fff;border:1px solid var(--line);border-left:4px solid var(--blue);padding:14px 16px;border-radius:11px;margin:16px 0;color:#465363}.note strong{color:var(--ink)}.note p{margin:4px 0}.note p:last-child{margin-bottom:0}.toolbar{display:grid;grid-template-columns:minmax(190px,1.7fr) repeat(3,minmax(140px,1fr)) auto;gap:9px;margin:16px 0 9px}.toolbar input,.toolbar select,.field input,.field select,.field textarea{width:100%;border:1px solid #d5dce4;border-radius:9px;padding:10px;background:white;color:var(--ink);font:inherit}.toolbar button{white-space:nowrap}.hint{font-size:12px;color:var(--muted);margin:0 2px 12px}.group{margin:19px 0}.grouphead{display:flex;justify-content:space-between;align-items:baseline;margin:0 2px 8px}.grouphead h2{font-size:17px;margin:0}.grouphead span{font-size:12px;color:var(--muted)}.item{display:grid;grid-template-columns:minmax(200px,1fr) minmax(175px,205px) minmax(130px,150px) auto;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:11px;padding:12px 13px;margin:7px 0;box-shadow:var(--shadow)}.name{font-weight:720}.meta{font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}.suggest{display:inline-block;background:#eef1f4;color:#526273;border-radius:5px;padding:2px 5px;font-size:10px;text-transform:uppercase;letter-spacing:.06em;font-weight:800;margin-right:5px}.item select{width:100%;border-radius:8px;padding:8px;border:1px solid var(--line);font:inherit;font-size:12px;font-weight:700}.costcell{min-width:0;display:flex;flex-direction:column;gap:4px}.costcell label{font-size:11px;color:#526273;font-weight:800;line-height:1.2}.costinput{display:flex;align-items:center;border:1px solid #cbd5df;border-radius:8px;background:#fff;overflow:hidden}.costinput:focus-within{outline:2px solid #9ab6d0;border-color:var(--blue)}.costinput span{padding-left:8px;color:var(--muted);font-size:13px;font-weight:700}.costinput input{width:100%;min-width:0;border:0;outline:0;padding:8px 7px;background:transparent;color:var(--ink);font:inherit;font-size:13px;font-variant-numeric:tabular-nums}.costhint{font-size:10px;color:var(--muted);line-height:1.2}.owned{background:var(--greenbg);color:var(--green)}.buy{background:var(--redbg);color:var(--red)}.check{background:var(--amberbg);color:var(--amber)}.ready{background:var(--bluebg);color:var(--blue)}.actions2{display:flex;gap:5px}.mini{border:1px solid var(--line);background:white;border-radius:8px;padding:7px 9px;cursor:pointer}.empty{padding:30px;text-align:center;border:1px dashed #bbc6d1;border-radius:12px;color:var(--muted)}.footer{font-size:12px;color:var(--muted);margin-top:22px;line-height:1.6}dialog{border:0;border-radius:16px;padding:0;width:min(580px,calc(100% - 24px));box-shadow:0 20px 70px #0003}dialog::backdrop{background:#15202c77}.modal{padding:21px}.modal h2{margin:0 0 5px}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:11px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:12px;font-weight:700;color:var(--muted)}.field.full{grid-column:1/-1}.field textarea{min-height:85px;resize:vertical}.field input[type=number]{font-variant-numeric:tabular-nums}.modalfoot{display:flex;justify-content:space-between;margin-top:16px}.hidden{display:none!important}.checkline{display:flex;align-items:center;gap:8px}.checkline input{width:auto}.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#202936;color:white;padding:10px 14px;border-radius:9px;box-shadow:0 4px 20px #0003;font-size:13px;z-index:10}.mutedline{color:var(--muted);font-size:12px}#cloudPanel{border-left:4px solid var(--blue)}#cloudPanel input:focus{outline:2px solid #9ab6d0;border-color:var(--blue)}
-@media(max-width:950px){.stats{grid-template-columns:repeat(3,1fr)}.costbox{grid-template-columns:1fr 1fr}.toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar input{grid-column:1/-1}}
-@media(max-width:650px){.wrap{padding:18px 12px 40px}.costbox{grid-template-columns:1fr}.costside{min-height:86px}header{display:block}.actions{margin-top:13px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar{grid-template-columns:1fr}.toolbar input{grid-column:auto}.item{grid-template-columns:minmax(0,1fr) auto;gap:8px}.item select{grid-column:1;grid-row:2;max-width:100%}.costcell{grid-column:1;grid-row:3;max-width:175px}.actions2{grid-column:2;grid-row:1/4;align-self:center}.formgrid{grid-template-columns:1fr}.field.full{grid-column:auto}.modalfoot{gap:10px}}
-@media print{body{background:white}.wrap{max-width:none;padding:0}.actions,.toolbar,.hint,.actions2,.footer,.item select{display:none!important}.stats{grid-template-columns:repeat(3,1fr)}.item{break-inside:avoid;box-shadow:none;grid-template-columns:1fr 150px}.group{break-inside:avoid}.note{break-inside:avoid}}
-</style></head>
-<body><div class="wrap">
+:root {
+  --bg:#f3f5f7;
+  --card:#fff;
+  --ink:#202936;
+  --muted:#687586;
+  --line:#dce3ea;
+  --blue:#315f88;
+  --bluebg:#eaf1f7;
+  --green:#28684e;
+  --greenbg:#e8f3ed;
+  --amber:#855b19;
+  --amberbg:#fbf2df;
+  --red:#914b4b;
+  --redbg:#f8eded;
+  --shadow:0 5px 18px #1423340a
+}
+* {
+  box-sizing:border-box
+}
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font:15px/1.48 system-ui,-apple-system,Segoe UI,sans-serif
+}
+.wrap {
+  max-width:1240px;
+  margin:auto;
+  padding:24px 18px 56px
+}
+header {
+  display:flex;
+  justify-content:space-between;
+  gap:18px;
+  align-items:flex-start
+}
+.eyebrow {
+  color:var(--blue);
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:.13em;
+  text-transform:uppercase
+}
+h1 {
+  font-size:clamp(28px,4vw,39px);
+  letter-spacing:-.045em;
+  margin:3px 0 7px
+}
+.sub {
+  color:var(--muted);
+  margin:0;
+  max-width:760px
+}
+.actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px
+}
+.btn {
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:10px 13px;
+  background:#fff;
+  color:var(--ink);
+  font-weight:650;
+  cursor:pointer
+}
+.btn:hover,.mini:hover {
+  border-color:#9aabbc
+}
+.primary {
+  background:var(--blue);
+  border-color:var(--blue);
+  color:#fff
+}
+.costbox {
+  display:grid;
+  grid-template-columns:1.4fr 1fr;
+  gap:10px;
+  margin:18px 0 10px
+}
+.costmain {
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:16px;
+  box-shadow:var(--shadow)
+}
+.costmain .num {
+  font-size:clamp(27px,4vw,36px);
+  font-weight:850;
+  letter-spacing:-.04em
+}
+.costside {
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  background:var(--bluebg);
+  border:1px solid #d5e2ed;
+  border-radius:14px;
+  padding:14px
+}
+.costside .num {
+  font-size:24px;
+  font-weight:800
+}
+.cost-caption {
+  font-size:12px;
+  color:var(--muted);
+  font-weight:650
+}
+.costline {
+  display:inline-block;
+  margin-left:7px;
+  color:var(--green);
+  font-size:12px;
+  font-weight:750
+}
+.stats {
+  display:grid;
+  grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:10px;
+  margin:10px 0 10px
+}
+.stat,.progressbox,.panel {
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:14px;
+  box-shadow:var(--shadow)
+}
+.num {
+  font-size:24px;
+  font-weight:800;
+  line-height:1.2
+}
+.small {
+  font-size:12px;
+  color:var(--muted);
+  font-weight:650
+}
+.progressbox {
+  margin-top:10px
+}
+.bar {
+  height:8px;
+  background:#e7ebef;
+  border-radius:20px;
+  overflow:hidden;
+  margin:10px 0 5px
+}
+.fill {
+  height:100%;
+  width:0;
+  background:var(--green);
+  transition:width .2s
+}
+.note {
+  background:#fff;
+  border:1px solid var(--line);
+  border-left:4px solid var(--blue);
+  padding:14px 16px;
+  border-radius:11px;
+  margin:16px 0;
+  color:#465363
+}
+.note strong {
+  color:var(--ink)
+}
+.note p {
+  margin:4px 0
+}
+.note p:last-child {
+  margin-bottom:0
+}
+.toolbar {
+  display:grid;
+  grid-template-columns:minmax(190px,1.7fr) repeat(3,minmax(140px,1fr)) auto;
+  gap:9px;
+  margin:16px 0 9px
+}
+.toolbar input,.toolbar select,.field input,.field select,.field textarea {
+  width:100%;
+  border:1px solid #d5dce4;
+  border-radius:9px;
+  padding:10px;
+  background:white;
+  color:var(--ink);
+  font:inherit
+}
+.toolbar button {
+  white-space:nowrap
+}
+.hint {
+  font-size:12px;
+  color:var(--muted);
+  margin:0 2px 12px
+}
+.group {
+  margin:19px 0
+}
+.grouphead {
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  margin:0 2px 8px
+}
+.grouphead h2 {
+  font-size:17px;
+  margin:0
+}
+.grouphead span {
+  font-size:12px;
+  color:var(--muted)
+}
+.item {
+  display:grid;
+  grid-template-columns:minmax(200px,1fr) minmax(175px,205px) minmax(130px,150px) auto;
+  gap:12px;
+  align-items:center;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:11px;
+  padding:12px 13px;
+  margin:7px 0;
+  box-shadow:var(--shadow)
+}
+.name {
+  font-weight:720
+}
+.meta {
+  font-size:12px;
+  color:var(--muted);
+  margin-top:4px;
+  overflow-wrap:anywhere
+}
+.suggest {
+  display:inline-block;
+  background:#eef1f4;
+  color:#526273;
+  border-radius:5px;
+  padding:2px 5px;
+  font-size:10px;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+  font-weight:800;
+  margin-right:5px
+}
+.item select {
+  width:100%;
+  border-radius:8px;
+  padding:8px;
+  border:1px solid var(--line);
+  font:inherit;
+  font-size:12px;
+  font-weight:700
+}
+.costcell {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:4px
+}
+.costcell label {
+  font-size:11px;
+  color:#526273;
+  font-weight:800;
+  line-height:1.2
+}
+.costinput {
+  display:flex;
+  align-items:center;
+  border:1px solid #cbd5df;
+  border-radius:8px;
+  background:#fff;
+  overflow:hidden
+}
+.costinput:focus-within {
+  outline:2px solid #9ab6d0;
+  border-color:var(--blue)
+}
+.costinput span {
+  padding-left:8px;
+  color:var(--muted);
+  font-size:13px;
+  font-weight:700
+}
+.costinput input {
+  width:100%;
+  min-width:0;
+  border:0;
+  outline:0;
+  padding:8px 7px;
+  background:transparent;
+  color:var(--ink);
+  font:inherit;
+  font-size:13px;
+  font-variant-numeric:tabular-nums
+}
+.costhint {
+  font-size:10px;
+  color:var(--muted);
+  line-height:1.2
+}
+.owned {
+  background:var(--greenbg);
+  color:var(--green)
+}
+.buy {
+  background:var(--redbg);
+  color:var(--red)
+}
+.check {
+  background:var(--amberbg);
+  color:var(--amber)
+}
+.ready {
+  background:var(--bluebg);
+  color:var(--blue)
+}
+.actions2 {
+  display:flex;
+  gap:5px
+}
+.mini {
+  border:1px solid var(--line);
+  background:white;
+  border-radius:8px;
+  padding:7px 9px;
+  cursor:pointer
+}
+.empty {
+  padding:30px;
+  text-align:center;
+  border:1px dashed #bbc6d1;
+  border-radius:12px;
+  color:var(--muted)
+}
+.footer {
+  font-size:12px;
+  color:var(--muted);
+  margin-top:22px;
+  line-height:1.6
+}
+dialog {
+  border:0;
+  border-radius:16px;
+  padding:0;
+  width:min(580px,calc(100% - 24px));
+  box-shadow:0 20px 70px #0003
+}
+dialog::backdrop {
+  background:#15202c77
+}
+.modal {
+  padding:21px
+}
+.modal h2 {
+  margin:0 0 5px
+}
+.formgrid {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:11px
+}
+.field {
+  display:flex;
+  flex-direction:column;
+  gap:5px
+}
+.field label {
+  font-size:12px;
+  font-weight:700;
+  color:var(--muted)
+}
+.field.full {
+  grid-column:1/-1
+}
+.field textarea {
+  min-height:85px;
+  resize:vertical
+}
+.field input[type=number] {
+  font-variant-numeric:tabular-nums
+}
+.modalfoot {
+  display:flex;
+  justify-content:space-between;
+  margin-top:16px
+}
+.hidden {
+  display:none!important
+}
+.checkline {
+  display:flex;
+  align-items:center;
+  gap:8px
+}
+.checkline input {
+  width:auto
+}
+.toast {
+  position:fixed;
+  bottom:18px;
+  left:50%;
+  transform:translateX(-50%);
+  background:#202936;
+  color:white;
+  padding:10px 14px;
+  border-radius:9px;
+  box-shadow:0 4px 20px #0003;
+  font-size:13px;
+  z-index:10
+}
+.mutedline {
+  color:var(--muted);
+  font-size:12px
+}
+#cloudPanel {
+  border-left:4px solid var(--blue)
+}
+#cloudPanel input:focus {
+  outline:2px solid #9ab6d0;
+  border-color:var(--blue)
+}
+@media(max-width:950px) {
+  .stats {
+    grid-template-columns:repeat(3,1fr)
+  }
+  .costbox {
+    grid-template-columns:1fr 1fr
+  }
+  .toolbar {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+  .toolbar input {
+    grid-column:1/-1
+  }
+}
+@media(max-width:650px) {
+  .wrap {
+    padding:18px 12px 40px
+  }
+  .costbox {
+    grid-template-columns:1fr
+  }
+  .costside {
+    min-height:86px
+  }
+  header {
+    display:block
+  }
+  .actions {
+    margin-top:13px
+  }
+  .stats {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+  .toolbar {
+    grid-template-columns:1fr
+  }
+  .toolbar input {
+    grid-column:auto
+  }
+  .item {
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:8px
+  }
+  .item select {
+    grid-column:1;
+    grid-row:2;
+    max-width:100%
+  }
+  .costcell {
+    grid-column:1;
+    grid-row:3;
+    max-width:175px
+  }
+  .actions2 {
+    grid-column:2;
+    grid-row:1/4;
+    align-self:center
+  }
+  .formgrid {
+    grid-template-columns:1fr
+  }
+  .field.full {
+    grid-column:auto
+  }
+  .modalfoot {
+    gap:10px
+  }
+}
+@media print {
+  body {
+    background:white
+  }
+  .wrap {
+    max-width:none;
+    padding:0
+  }
+  .actions,.toolbar,.hint,.actions2,.footer,.item select {
+    display:none!important
+  }
+  .stats {
+    grid-template-columns:repeat(3,1fr)
+  }
+  .item {
+    break-inside:avoid;
+    box-shadow:none;
+    grid-template-columns:1fr 150px
+  }
+  .group {
+    break-inside:avoid
+  }
+  .note {
+    break-inside:avoid
+  }
+}
+</style>  <!-- Main application styles are kept in this file for simple GitHub Pages hosting. -->
+</head>
+<body>
+  <div class="wrap">
 <header><div><div class="eyebrow">Apartment move · personal master planner</div><h1>Moving checklist</h1><p class="sub">A practical bring / buy / confirm plan built around the belongings and decisions you have already identified.</p></div><div class="actions"><button class="btn primary" id="add">＋ Add item</button><button class="btn" id="export">Export backup</button><button class="btn" id="import">Import backup</button><button class="btn" id="print">Print</button><input id="file" type="file" accept="application/json" hidden></div></header>
 <section class="panel" id="cloudPanel" style="margin:16px 0 10px">
  <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
@@ -54,74 +570,884 @@
 <div class="modalfoot"><button type="button" class="btn" id="del" style="color:#934">Delete</button><div style="display:flex;gap:7px"><button type="button" class="btn" id="cancel">Cancel</button><button class="btn primary">Save item</button></div></div></form></dialog>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-
+// Firebase SDK imports
+import {
+  initializeApp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+// Firebase project configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyAgGv4r9XbKZCBD0ugze9nFRdUqFG8hC6Y",
-  authDomain: "apartment-moving-checklist.firebaseapp.com",
-  projectId: "apartment-moving-checklist",
-  storageBucket: "apartment-moving-checklist.firebasestorage.app",
-  messagingSenderId: "391688130612",
-  appId: "1:391688130612:web:62ab6a6b062f94f10e7a61"
+  apiKey: "AIzaSyAgGv4r9XbKZCBD0ugze9nFRdUqFG8hC6Y", authDomain: "apartment-moving-checklist.firebaseapp.com", projectId: "apartment-moving-checklist", storageBucket: "apartment-moving-checklist.firebasestorage.app", messagingSenderId: "391688130612", appId: "1:391688130612:web:62ab6a6b062f94f10e7a61"
 };
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
+// Cloud synchronization state
 let cloudUser=null, cloudUnsubscribe=null, cloudReady=false, cloudWriteTimer=null, applyingCloud=false;
 const cloudDoc = () => doc(db,"users",cloudUser.uid,"checklist","current");
-function setCloudStatus(heading,message,state){$("cloudHeading").textContent=heading;$("cloudMessage").textContent=message;$("syncState").textContent=state;}
-function setAuthControls(signedIn){$("authEmail").classList.toggle("hidden",signedIn);$("authPassword").classList.toggle("hidden",signedIn);$("signInBtn").classList.toggle("hidden",signedIn);$("createAccountBtn").classList.toggle("hidden",signedIn);$("signOutBtn").classList.toggle("hidden",!signedIn);}
-async function connectCloud(user){
- cloudUser=user; cloudReady=false;
- if(cloudUnsubscribe){cloudUnsubscribe();cloudUnsubscribe=null;}
- setAuthControls(true);
- setCloudStatus("Signed in · connecting…","Checking for your saved cloud checklist.","Connecting…");
- const ref=cloudDoc();
- try{
-  const first=await getDoc(ref);
-  if(!first.exists()){
-   // First sign-in seeds the cloud from this device. Sign in first on the device with the latest local edits.
-   await setDoc(ref,{items:data,updatedAt:serverTimestamp(),schemaVersion:1});
-   cloudReady=true;
-   setCloudStatus("Cloud sync is on","This device initialized your cloud checklist. Open this same website and sign in on your other device.","Synced");
-  }else{
-   const remote=first.data().items;
-   if(Array.isArray(remote)){applyingCloud=true;data=remote.map(normalizeItem);localStorage.setItem(KEY,JSON.stringify(data));render();applyingCloud=false;}
-   cloudReady=true;
-   setCloudStatus("Cloud sync is on","Your checklist is loaded from your account and will update across signed-in devices.","Synced");
+function setCloudStatus(heading,message,state) {
+  $("cloudHeading").textContent=heading;
+  $("cloudMessage").textContent=message;
+  $("syncState").textContent=state;
+} function setAuthControls(signedIn) {
+  $("authEmail").classList.toggle("hidden",signedIn);
+  $("authPassword").classList.toggle("hidden",signedIn);
+  $("signInBtn").classList.toggle("hidden",signedIn);
+  $("createAccountBtn").classList.toggle("hidden",signedIn);
+  $("signOutBtn").classList.toggle("hidden",!signedIn);
+} async function connectCloud(user) {
+  cloudUser=user;
+  cloudReady=false;
+  if(cloudUnsubscribe) {
+    cloudUnsubscribe();
+    cloudUnsubscribe=null;
+  } setAuthControls(true);
+  setCloudStatus("Signed in · connecting…","Checking for your saved cloud checklist.","Connecting…");
+  const ref=cloudDoc();
+  try {
+    const first=await getDoc(ref);
+    if(!first.exists()) {
+      // First sign-in seeds the cloud from this device. Sign in first on the device with the latest local edits.
+      await setDoc(ref, {
+        items:data,updatedAt:serverTimestamp(),schemaVersion:1
+      });
+      cloudReady=true;
+      setCloudStatus("Cloud sync is on","This device initialized your cloud checklist. Open this same website and sign in on your other device.","Synced");
+    }
+    else {
+      const remote=first.data().items;
+      if(Array.isArray(remote)) {
+        applyingCloud=true;
+        data=remote.map(normalizeItem);
+        localStorage.setItem(KEY,JSON.stringify(data));
+        render();
+        applyingCloud=false;
+      } cloudReady=true;
+      setCloudStatus("Cloud sync is on","Your checklist is loaded from your account and will update across signed-in devices.","Synced");
+    } cloudUnsubscribe=onSnapshot(ref,snap=> {
+      if(!snap.exists())return;
+      const remote=snap.data().items;
+      if(!Array.isArray(remote))return;
+      const remoteJson=JSON.stringify(remote),localJson=JSON.stringify(data);
+      if(remoteJson!==localJson && !snap.metadata.hasPendingWrites) {
+        applyingCloud=true;
+        data=remote.map(normalizeItem);
+        localStorage.setItem(KEY,JSON.stringify(data));
+        render();
+        applyingCloud=false;
+        setCloudStatus("Cloud sync is on","A change from your other device has been received.","Up to date");
+      }
+    },err=> {
+      setCloudStatus("Cloud sync error",err.message,"Not syncing");
+    });
   }
-  cloudUnsubscribe=onSnapshot(ref,snap=>{
-   if(!snap.exists())return;
-   const remote=snap.data().items;
-   if(!Array.isArray(remote))return;
-   const remoteJson=JSON.stringify(remote),localJson=JSON.stringify(data);
-   if(remoteJson!==localJson && !snap.metadata.hasPendingWrites){
-    applyingCloud=true;data=remote.map(normalizeItem);localStorage.setItem(KEY,JSON.stringify(data));render();applyingCloud=false;
-    setCloudStatus("Cloud sync is on","A change from your other device has been received.","Up to date");
-   }
-  },err=>{setCloudStatus("Cloud sync error",err.message,"Not syncing");});
- }catch(err){cloudReady=false;setCloudStatus("Could not connect to cloud",err.message,"Not syncing");}
-}
-function queueCloudSave(){
- if(!cloudUser||!cloudReady||applyingCloud)return;
- clearTimeout(cloudWriteTimer);
- setCloudStatus("Cloud sync is on","Saving your latest changes…","Syncing…");
- cloudWriteTimer=setTimeout(async()=>{
-  try{await setDoc(cloudDoc(),{items:data,updatedAt:serverTimestamp(),schemaVersion:1});setCloudStatus("Cloud sync is on","Your changes are saved and available on your other devices.","Synced");}
-  catch(err){setCloudStatus("Cloud save failed",err.message,"Not synced — export a backup");}
- },450);
-}
-const seed=[["Twin mattress","Bedroom","Have it / bringing","Essential","1","Bringing your existing twin mattress; bed frame is not coming.",0],["Mattress moving bag (twin)","Moving supplies","Need to buy","Essential","1","For your TWIN mattress. Check the bag dimensions against the mattress before buying; a clean mattress bag is useful for transport and storage.",0],["Low twin mattress support / platform","Bedroom","Need to decide","Essential","1","Still undecided. Look specifically for a TWIN-size low-profile support, not a double/full. A simple slatted platform keeps the mattress off the floor and allows airflow; compare a low platform with a temporary floor setup before spending money. Measure the room first.",0],["Existing bed frame","Bedroom","Not bringing","Optional","","You said you are not bringing your existing bed frame.",0],["Sheets, pillows, pillowcases and extra blankets","Bedroom","Have it / bringing","Essential","","You confirmed you already have all bedding needed.",0],["Nightstand","Bedroom","Have it / bringing","Useful","1","You said you are bringing it.",0],["Dresser","Bedroom","Have it / bringing","Useful","1","You said you are bringing it.",0],["Clothes","Bedroom","Have it / bringing","Essential","","Bring your clothes.",0],["Clothing hangers","Bedroom / storage","Have it / bringing","Useful","","You already have hangers.",0],["Curtains and curtain rods","Bedroom / windows","Need to check apartment","Useful","As needed","Wait until you inspect the apartment. Check which windows need coverings, measure them, and check whether rods/blinds are already installed and whether drilling is allowed.",0],["Mattress protector","Bedroom","Need to check","Useful","1","Check whether you already own one. A washable protector is useful for keeping the twin mattress clean.",1],["Bedside lamp","Bedroom","Confirm with roommate","Useful","1","Check what lighting is already available before buying.",1],["Desk","Office / electronics","Have it / bringing","Essential","1","You said you are bringing your desk.",0],["Desktop PC","Office / electronics","Have it / bringing","Essential","1","You said you are bringing your PC.",0],["Monitor(s), keyboard, mouse and headset","Office / electronics","Need to check","Essential","","Make a quick inventory of the computer peripherals you personally need to bring.",1],["Power bar / surge protector","Office / electronics","Need to check","Useful","1+","Check what you already own; useful for the PC setup.",1],["PC power, display and network cables","Office / electronics","Need to check","Essential","","Pack cables with the PC so nothing gets separated.",1],["Desk chair","Office / electronics","Need to check","Useful","1","Check whether you have a chair to bring or whether your roommate has a spare. This is for your desk, not living-room furniture.",1],["Bookcase","Office / storage","Have it / bringing","Useful","1","You said you are bringing it.",0],["Books","Office / storage","Have it / bringing","Personal","","You said you are bringing your books.",0],["Organizer drawers","Office / storage","Have it / bringing","Useful","","You said you are bringing these.",0],["Toiletries","Bathroom / personal","Have it / bringing","Essential","","You said you are bringing your toiletries.",0],["Bath towels","Bathroom","Confirm with roommate","Essential","","Check what you own and what the roommate already has.",1],["Hand towels / washcloths","Bathroom","Confirm with roommate","Useful","","Check existing supply before buying.",1],["Bath mat","Bathroom","Confirm with roommate","Useful","1","Check whether one is already available.",1],["Shower curtain, liner and hooks","Bathroom","Need to check apartment","Essential","1 set","Only buy if needed; inspect for a shower door or existing curtain first.",1],["Toilet brush and plunger","Bathroom","Confirm with roommate","Useful","1 each","Check whether these are already in the apartment.",1],["Toilet paper and hand soap","Bathroom","Need to buy","Essential","Starter supply","Have a small supply ready for move-in day.",1],["Bathroom scale","Bathroom / personal","Have it / bringing","Optional","1","You said you are bringing your scale.",0],["Cooking pans","Kitchen","Have it / bringing","Essential","","You own pans and are bringing them.",0],["Cooking pot / saucepan","Kitchen","Confirm with roommate","Essential","At least 1","You mentioned pans, but not pots. Check with roommate before buying.",1],["Spatula","Kitchen","Have it / bringing","Useful","1","You said you are bringing a spatula.",0],["Cooking knives","Kitchen","Have it / bringing","Essential","","You have decent cooking knives and are bringing them.",0],["Kitchen scissors","Kitchen","Have it / bringing","Useful","1","You said you are bringing scissors.",0],["Cutting board","Kitchen","Confirm with roommate","Essential","1","Check whether one is already available.",1],["Can opener","Kitchen","Confirm with roommate","Useful","1","Easy to overlook; check before buying.",1],["Colander / strainer","Kitchen","Confirm with roommate","Useful","1","Check whether the apartment already has one.",1],["Other cooking utensils (spoon, tongs, whisk)","Kitchen","Confirm with roommate","Useful","As needed","Check what is already supplied; avoid duplicates.",1],["Plates, bowls, cups and mugs","Kitchen","Confirm with roommate","Essential","Enough for you","Roommate may already furnish most of the kitchen. Confirm quantities first.",1],["Cutlery","Kitchen","Confirm with roommate","Essential","Set for 1+","Check what's already there.",1],["Food storage containers","Kitchen","Confirm with roommate","Useful","A few","Check existing supply; buy only if short.",1],["Dish soap, sponge and dish towels","Kitchen","Confirm with roommate","Essential","Starter supply","Check what the roommate has.",1],["Small appliances (kettle, toaster, microwave, etc.)","Kitchen","Confirm with roommate","Useful","As needed","Roommate may already provide these. Make an inventory before buying.",1],["Garbage / recycling bags","Kitchen / cleaning","Need to check","Useful","Starter supply","Check what bags are needed and what you already have.",1],["Dirty-laundry hamper","Laundry","Have it / bringing","Useful","1","You already have a hamper.",0],["Laundry baskets","Laundry","Need to buy","Useful","At least 1","You said you do not have laundry baskets.",0],["Laundry detergent","Laundry","Need to check","Essential","","Bring any you already own or buy a starter supply.",1],["Garbage cans / wastebaskets","Cleaning","Have it / bringing","Useful","Some","You can bring some; check how many rooms need one.",0],["Broom and dustpan","Cleaning","Confirm with roommate","Useful","1 set","Check whether the apartment / roommate already has them.",1],["Vacuum","Cleaning","Confirm with roommate","Essential","1","First confirm whether your roommate already has a suitable vacuum. Because there are cats in the home and you have cat allergies, if the existing one is poor or unavailable, prioritize a sealed HEPA / good pet-hair model rather than buying a duplicate.",0],["Mop / floor cleaner","Cleaning","Confirm with roommate","Useful","As needed","Check floor type and whether cleaning equipment is already supplied.",1],["All-purpose cleaner and cloths","Cleaning","Confirm with roommate","Useful","Starter kit","Avoid duplicates; check what cleaning products are already there.",1],["Mattress / furniture moving blankets","Moving supplies","Confirm with roommate","Useful","As needed","Borrow or rent if possible; protect furniture during transport.",1],["Moving boxes / reusable totes","Moving supplies","Need to check","Essential","As needed","Count what needs packing; borrow boxes or use sturdy bags where practical.",1],["Packing tape and marker","Moving supplies","Need to buy","Useful","1 each","For sealing and labelling boxes.",1],["Straps / tie-downs","Moving supplies","Confirm with roommate","Useful","As needed","Only needed if the vehicle / movers require them.",1],["Dolly / hand truck","Moving supplies","Confirm with roommate","Useful","1","Borrow or rent rather than buy if possible.",1],["Work gloves","Moving supplies","Need to check","Useful","1 pair","Helpful for carrying furniture and boxes.",1],["Utility knife / box cutter","Moving supplies","Confirm with roommate","Useful","1","Useful for unpacking; check whether one is already available.",1],["Basic toolkit (screwdriver, hammer, pliers)","Tools / maintenance","Confirm with roommate","Useful","1 basic set","Check what is already in the household before purchasing.",1],["Batteries, hooks and picture-hanging supplies","Tools / maintenance","Need to check","Optional","","Wait until you know what needs installing.",1],["First-night essentials bag","Move-in day","Need to prepare","Essential","1 bag","Pack separately: toiletries, medication, phone charger, change of clothes, towel, toilet paper, hand soap, bedding and a few basic kitchen items.",1],["Important documents / lease / ID","Admin","Need to prepare","Essential","","Keep the lease, ID, insurance details and any move-in instructions in one easy-to-find folder or phone folder.",1],["Keys, fobs and access instructions","Admin","Need to confirm","Essential","","Confirm key/fob handover, building entry, buzzer instructions, mailbox key and who to contact if access fails.",1],["Move-in condition photos / inspection notes","Admin","Need to prepare","Essential","","Photograph existing damage and keep a copy of inspection notes.",1],["Internet / router / service setup","Admin / utilities","Need to confirm","Essential","","Confirm who is arranging internet, whether a modem/router is already supplied, the activation date, and how you will get the Wi-Fi details.",1],["Address changes / mail forwarding","Admin","Need to check","Useful","","Update important accounts as appropriate.",1],["Tenant insurance","Admin","Need to confirm","Essential","","Check lease requirements and coverage dates.",1],["Measure bedroom, doorway and twin-mattress route","Move-in planning","Need to prepare","Essential","Before move","Measure the bedroom space and the route through doors, stairs and hallways. Make sure the twin mattress and desk can get in.",1],["Check window measurements and curtain permissions","Bedroom / windows","Need to check apartment","Useful","As needed","Do this during the inspection before buying curtains or rods. Confirm whether wall mounting is allowed.",1],["Check closet space and storage","Bedroom / storage","Need to check apartment","Useful","","See what closet, shelves and drawers are already provided before buying organizers.",1],["Laundry access: washer, dryer and rules","Laundry","Need to confirm","Essential","","Confirm whether laundry is in-unit, shared, or off-site; check payment method, hours and any building rules.",1],["Drying rack / clothesline","Laundry","Confirm with roommate","Optional","1","Only needed if there is no convenient dryer or you prefer air-drying. Check what is already available.",1],["Laundry basket size / carrying style","Laundry","Need to decide","Useful","1–2","Choose the style and size for the Laundry baskets item above. This is a decision, not a second basket purchase; enter the cost on Laundry baskets only.",1],["Bathroom wastebasket","Bathroom","Need to check","Useful","1","You can bring some garbage cans; check whether one is a suitable size for the bathroom before buying another.",1],["Shower caddy / toiletries organizer","Bathroom","Optional","Optional","1","Only if the shower has nowhere convenient to keep your toiletries.",1],["Dish drying rack","Kitchen","Confirm with roommate","Useful","1","Check whether there is a dishwasher and/or an existing drying rack before buying.",1],["Food basics for first few days","Kitchen / move-in day","Need to prepare","Useful","Starter groceries","Plan a small first grocery shop so you have breakfast, simple meals, snacks and drinks without unpacking everything first.",1],["Paper towels / tissues / paper napkins","Kitchen / household","Need to check","Useful","Starter supply","Check what your roommate already keeps in the apartment.",1],["Lint roller / reusable pet-hair remover","Cat household","Need to check","Useful","1","Useful for removing cat hair from clothes and soft furnishings. Check whether the household already has one.",1],["HEPA air purifier","Cat household","Optional","Optional","1","Possible additional help for airborne particles in your bedroom. Confirm whether your roommate already has one; not a substitute for cleaning or a good vacuum.",1],["Replaceable vacuum filters / bags","Cat household / cleaning","Need to check","Useful","As needed","If you will use an existing vacuum, check its filter condition and whether replacement filters or bags are needed.",1],["Microfibre cloths","Cleaning","Confirm with roommate","Useful","A few","Useful for dusting and wiping surfaces; check the existing cleaning kit before buying.",1],["Move-in day cleaning kit","Cleaning / move-in day","Need to prepare","Useful","1 small tote","Keep cleaner, cloths, paper towels, garbage bags and gloves accessible so you can clean key surfaces before unpacking.",1],["First-aid kit and basic supplies","Safety / household","Need to check","Useful","1","Check whether the household already has a stocked kit; avoid buying duplicates.",1],["Flashlight and spare batteries","Safety / household","Need to check","Useful","1","Useful for power outages and checking dark storage areas. Check what is already available.",1],["Check smoke / carbon-monoxide alarms","Safety / apartment","Need to check apartment","Essential","At move-in","Locate alarms and check that they appear present and functional. Report missing or malfunctioning equipment to the landlord; do not disable or remove alarms.",1],["Confirm parking, loading area and elevator booking","Move-in logistics","Need to confirm","Essential","Before move day","Ask the building/landlord about loading access, visitor parking, elevator reservations and move-in time restrictions, if applicable.",1],["Confirm moving vehicle / helpers / timing","Move-in logistics","Need to confirm","Essential","","Arrange transport and who is helping; make sure the mattress and desk fit in the vehicle.",1],["Keep chargers and daily-use essentials accessible","Move-in day","Need to prepare","Useful","1 small bag","Pack phone/PC accessories and anything you need immediately rather than burying them in boxes.",1],["Confirm garbage, recycling and organics setup","Apartment / roommate checks","Need to confirm","Useful","","Find the correct bins and collection arrangements for the building/municipality. You already have some garbage cans, so check what fits.",1],["Confirm shared apartment inventory with roommate","Apartment / roommate checks","Need to confirm","Essential","","Ask what is already supplied in the kitchen, bathroom and cleaning cupboard so you do not buy duplicates.",1],["Record meter readings / utility handover if applicable","Admin","Need to check","Optional","","Only if the lease or utility setup requires it; take dated photos of any relevant readings.",1],["Confirm lease, rent due date and payment method","Admin / lease","Need to confirm","Essential","","Make sure you know when rent is due, how it is paid, what the lease says about move-in, and any deposits or initial payments.",1],["Confirm which utilities are included and who pays","Admin / utilities","Need to confirm","Essential","","Clarify electricity, heat, water and internet responsibilities so nothing is missed or duplicated.",1],["Save landlord / superintendent and emergency maintenance contacts","Admin / apartment","Need to prepare","Useful","","Keep the normal maintenance contact and after-hours emergency contact somewhere accessible.",1],["Confirm mailbox key, buzzer / intercom and visitor access","Admin / access","Need to confirm","Useful","","Ask how mail is accessed, how visitors are buzzed in and whether a separate mailbox key or fob is required.",1],["Check door and window locks and entry instructions","Safety / apartment","Need to check apartment","Essential","","During the inspection, confirm locks work and understand the building entrance and unit access. Report issues to the landlord.",1],["Check included major appliances and confirm they work","Kitchen / apartment","Need to check apartment","Essential","","Check the refrigerator, stove, oven and dishwasher if included. Note any existing damage or faults in the move-in condition record.",1],["Find thermostat, heating and ventilation controls","Apartment setup","Need to check apartment","Useful","","Learn how heating and ventilation are controlled and whether there are any building-specific instructions.",1],["Locate electrical panel and water shut-off information","Safety / apartment","Need to check apartment","Useful","","Find out where the breaker panel is and who to contact about a water shut-off or leak. Do not operate unfamiliar building equipment unless instructed.",1],["Test Wi-Fi / internet signal where the desk and bed will be","Office / electronics","Need to prepare","Useful","","After internet is active, check that the signal reaches your office setup and bedroom. Check wired Ethernet options for the desktop if useful.",1],["Plan desk and PC placement around outlets and cable reach","Office / electronics","Need to check apartment","Useful","","Check desk dimensions, outlet locations and cable reach before moving the desk and PC into place.",1],["Confirm a spare-key / lockout plan","Admin / access","Need to confirm","Useful","","Understand whether a spare key exists, who can hold it and what to do if you are locked out. Follow the lease/building rules.",1],["Check bedroom window coverings and screens","Bedroom / windows","Need to check apartment","Useful","","Along with curtain measurements, check whether blinds and insect screens are already installed and usable.",1],["Update address with important accounts and contacts","Admin","Need to check","Useful","","Update banks, employer, insurance, government accounts and subscriptions as applicable; the address-change task is not complete until the important ones are done.",1],["Confirm where deliveries and parcels are left","Apartment / access","Need to confirm","Optional","","Check whether parcels go to the unit door, lobby, parcel lockers or a pickup point.",1],["Take photos of appliance condition and serial/model labels if useful","Admin / move-in record","Need to prepare","Optional","","Useful for documenting pre-existing damage and keeping appliance details for future maintenance. Avoid photographing private information belonging to others.",1]];
-const KEY="apartmentMoveMaster.v5", OLD_KEYS=["apartmentMoveMaster.v4","apartmentMoveMaster.v3","apartmentMoveMaster.v2"];
-const STATUSES=["Have it / bringing","Roommate has it / provided","Need to buy","Confirm with roommate","Need to check apartment","Need to check","Need to decide","Need to prepare","Need to confirm","Done / arranged","Not bringing","Optional"];
-const ESTIMATES={"Twin mattress":0,"Mattress moving bag (twin)":15,"Low twin mattress support / platform":75,"Existing bed frame":0,"Sheets, pillows, pillowcases and extra blankets":0,"Nightstand":0,"Dresser":0,"Clothes":0,"Clothing hangers":0,"Curtains and curtain rods":60,"Mattress protector":20,"Bedside lamp":20,"Desk":0,"Desktop PC":0,"Monitor(s), keyboard, mouse and headset":120,"Power bar / surge protector":25,"PC power, display and network cables":20,"Desk chair":80,"Bookcase":0,"Books":0,"Organizer drawers":0,"Toiletries":0,"Bath towels":30,"Hand towels / washcloths":15,"Bath mat":15,"Shower curtain, liner and hooks":20,"Toilet brush and plunger":20,"Toilet paper and hand soap":10,"Bathroom scale":0,"Cooking pans":0,"Cooking pot / saucepan":25,"Spatula":0,"Cooking knives":0,"Kitchen scissors":0,"Cutting board":12,"Can opener":10,"Colander / strainer":12,"Other cooking utensils (spoon, tongs, whisk)":20,"Plates, bowls, cups and mugs":35,"Cutlery":15,"Food storage containers":20,"Dish soap, sponge and dish towels":12,"Small appliances (kettle, toaster, microwave, etc.)":100,"Garbage / recycling bags":12,"Dirty-laundry hamper":0,"Laundry baskets":25,"Laundry detergent":15,"Garbage cans / wastebaskets":0,"Broom and dustpan":20,"Vacuum":250,"Mop / floor cleaner":30,"All-purpose cleaner and cloths":15,"Mattress / furniture moving blankets":20,"Moving boxes / reusable totes":25,"Packing tape and marker":8,"Straps / tie-downs":15,"Dolly / hand truck":20,"Work gloves":12,"Utility knife / box cutter":8,"Basic toolkit (screwdriver, hammer, pliers)":30,"Batteries, hooks and picture-hanging supplies":20,"First-night essentials bag":0,"Important documents / lease / ID":0,"Keys, fobs and access instructions":0,"Move-in condition photos / inspection notes":0,"Internet / router / service setup":90,"Address changes / mail forwarding":60,"Tenant insurance":25,"Measure bedroom, doorway and twin-mattress route":0,"Check window measurements and curtain permissions":0,"Check closet space and storage":0,"Laundry access: washer, dryer and rules":0,"Drying rack / clothesline":25,"Laundry basket size / carrying style":0,"Bathroom wastebasket":10,"Shower caddy / toiletries organizer":15,"Dish drying rack":20,"Food basics for first few days":60,"Paper towels / tissues / paper napkins":15,"Lint roller / reusable pet-hair remover":10,"HEPA air purifier":150,"Replaceable vacuum filters / bags":30,"Microfibre cloths":10,"Move-in day cleaning kit":25,"First-aid kit and basic supplies":20,"Flashlight and spare batteries":15,"Check smoke / carbon-monoxide alarms":0,"Confirm parking, loading area and elevator booking":0,"Confirm moving vehicle / helpers / timing":150,"Keep chargers and daily-use essentials accessible":0,"Confirm garbage, recycling and organics setup":0,"Confirm shared apartment inventory with roommate":0,"Record meter readings / utility handover if applicable":0,"Confirm lease, rent due date and payment method":0,"Confirm which utilities are included and who pays":0,"Save landlord / superintendent and emergency maintenance contacts":0,"Confirm mailbox key, buzzer / intercom and visitor access":0,"Check door and window locks and entry instructions":0,"Check included major appliances and confirm they work":0,"Find thermostat, heating and ventilation controls":0,"Locate electrical panel and water shut-off information":0,"Test Wi-Fi / internet signal where the desk and bed will be":0,"Plan desk and PC placement around outlets and cable reach":0,"Confirm a spare-key / lockout plan":0,"Check bedroom window coverings and screens":0,"Update address with important accounts and contacts":0,"Confirm where deliveries and parcels are left":0,"Take photos of appliance condition and serial/model labels if useful":0};
+  catch(err) {
+    cloudReady=false;
+    setCloudStatus("Could not connect to cloud",err.message,"Not syncing");
+  }
+} function queueCloudSave() {
+  if(!cloudUser||!cloudReady||applyingCloud)return;
+  clearTimeout(cloudWriteTimer);
+  setCloudStatus("Cloud sync is on","Saving your latest changes…","Syncing…");
+  cloudWriteTimer=setTimeout(async()=> {
+    try {
+      await setDoc(cloudDoc(), {
+        items:data,updatedAt:serverTimestamp(),schemaVersion:1
+      });
+      setCloudStatus("Cloud sync is on","Your changes are saved and available on your other devices.","Synced");
+    } catch(err) {
+      setCloudStatus("Cloud save failed",err.message,"Not synced — export a backup");
+    }
+  },450);
+} // Default checklist items and starter estimates
+const seed=[["Twin mattress",
+"Bedroom",
+"Have it / bringing",
+"Essential",
+"1",
+"Bringing your existing twin mattress; bed frame is not coming.",
+0],
+["Mattress moving bag (twin)",
+"Moving supplies",
+"Need to buy",
+"Essential",
+"1",
+"For your TWIN mattress. Check the bag dimensions against the mattress before buying; a clean mattress bag is useful for transport and storage.",
+0],
+["Low twin mattress support / platform",
+"Bedroom",
+"Need to decide",
+"Essential",
+"1",
+"Still undecided. Look specifically for a TWIN-size low-profile support, not a double/full. A simple slatted platform keeps the mattress off the floor and allows airflow; compare a low platform with a temporary floor setup before spending money. Measure the room first.",
+0],
+["Existing bed frame",
+"Bedroom",
+"Not bringing",
+"Optional",
+"",
+"You said you are not bringing your existing bed frame.",
+0],
+["Sheets, pillows, pillowcases and extra blankets",
+"Bedroom",
+"Have it / bringing",
+"Essential",
+"",
+"You confirmed you already have all bedding needed.",
+0],
+["Nightstand",
+"Bedroom",
+"Have it / bringing",
+"Useful",
+"1",
+"You said you are bringing it.",
+0],
+["Dresser",
+"Bedroom",
+"Have it / bringing",
+"Useful",
+"1",
+"You said you are bringing it.",
+0],
+["Clothes",
+"Bedroom",
+"Have it / bringing",
+"Essential",
+"",
+"Bring your clothes.",
+0],
+["Clothing hangers",
+"Bedroom / storage",
+"Have it / bringing",
+"Useful",
+"",
+"You already have hangers.",
+0],
+["Curtains and curtain rods",
+"Bedroom / windows",
+"Need to check apartment",
+"Useful",
+"As needed",
+"Wait until you inspect the apartment. Check which windows need coverings, measure them, and check whether rods/blinds are already installed and whether drilling is allowed.",
+0],
+["Mattress protector",
+"Bedroom",
+"Need to check",
+"Useful",
+"1",
+"Check whether you already own one. A washable protector is useful for keeping the twin mattress clean.",
+1],
+["Bedside lamp",
+"Bedroom",
+"Confirm with roommate",
+"Useful",
+"1",
+"Check what lighting is already available before buying.",
+1],
+["Desk",
+"Office / electronics",
+"Have it / bringing",
+"Essential",
+"1",
+"You said you are bringing your desk.",
+0],
+["Desktop PC",
+"Office / electronics",
+"Have it / bringing",
+"Essential",
+"1",
+"You said you are bringing your PC.",
+0],
+["Monitor(s), keyboard, mouse and headset",
+"Office / electronics",
+"Need to check",
+"Essential",
+"",
+"Make a quick inventory of the computer peripherals you personally need to bring.",
+1],
+["Power bar / surge protector",
+"Office / electronics",
+"Need to check",
+"Useful",
+"1+",
+"Check what you already own; useful for the PC setup.",
+1],
+["PC power, display and network cables",
+"Office / electronics",
+"Need to check",
+"Essential",
+"",
+"Pack cables with the PC so nothing gets separated.",
+1],
+["Desk chair",
+"Office / electronics",
+"Need to check",
+"Useful",
+"1",
+"Check whether you have a chair to bring or whether your roommate has a spare. This is for your desk, not living-room furniture.",
+1],
+["Bookcase",
+"Office / storage",
+"Have it / bringing",
+"Useful",
+"1",
+"You said you are bringing it.",
+0],
+["Books",
+"Office / storage",
+"Have it / bringing",
+"Personal",
+"",
+"You said you are bringing your books.",
+0],
+["Organizer drawers",
+"Office / storage",
+"Have it / bringing",
+"Useful",
+"",
+"You said you are bringing these.",
+0],
+["Toiletries",
+"Bathroom / personal",
+"Have it / bringing",
+"Essential",
+"",
+"You said you are bringing your toiletries.",
+0],
+["Bath towels",
+"Bathroom",
+"Confirm with roommate",
+"Essential",
+"",
+"Check what you own and what the roommate already has.",
+1],
+["Hand towels / washcloths",
+"Bathroom",
+"Confirm with roommate",
+"Useful",
+"",
+"Check existing supply before buying.",
+1],
+["Bath mat",
+"Bathroom",
+"Confirm with roommate",
+"Useful",
+"1",
+"Check whether one is already available.",
+1],
+["Shower curtain, liner and hooks",
+"Bathroom",
+"Need to check apartment",
+"Essential",
+"1 set",
+"Only buy if needed; inspect for a shower door or existing curtain first.",
+1],
+["Toilet brush and plunger",
+"Bathroom",
+"Confirm with roommate",
+"Useful",
+"1 each",
+"Check whether these are already in the apartment.",
+1],
+["Toilet paper and hand soap",
+"Bathroom",
+"Need to buy",
+"Essential",
+"Starter supply",
+"Have a small supply ready for move-in day.",
+1],
+["Bathroom scale",
+"Bathroom / personal",
+"Have it / bringing",
+"Optional",
+"1",
+"You said you are bringing your scale.",
+0],
+["Cooking pans",
+"Kitchen",
+"Have it / bringing",
+"Essential",
+"",
+"You own pans and are bringing them.",
+0],
+["Cooking pot / saucepan",
+"Kitchen",
+"Confirm with roommate",
+"Essential",
+"At least 1",
+"You mentioned pans, but not pots. Check with roommate before buying.",
+1],
+["Spatula",
+"Kitchen",
+"Have it / bringing",
+"Useful",
+"1",
+"You said you are bringing a spatula.",
+0],
+["Cooking knives",
+"Kitchen",
+"Have it / bringing",
+"Essential",
+"",
+"You have decent cooking knives and are bringing them.",
+0],
+["Kitchen scissors",
+"Kitchen",
+"Have it / bringing",
+"Useful",
+"1",
+"You said you are bringing scissors.",
+0],
+["Cutting board",
+"Kitchen",
+"Confirm with roommate",
+"Essential",
+"1",
+"Check whether one is already available.",
+1],
+["Can opener",
+"Kitchen",
+"Confirm with roommate",
+"Useful",
+"1",
+"Easy to overlook; check before buying.",
+1],
+["Colander / strainer",
+"Kitchen",
+"Confirm with roommate",
+"Useful",
+"1",
+"Check whether the apartment already has one.",
+1],
+["Other cooking utensils (spoon, tongs, whisk)",
+"Kitchen",
+"Confirm with roommate",
+"Useful",
+"As needed",
+"Check what is already supplied; avoid duplicates.",
+1],
+["Plates, bowls, cups and mugs",
+"Kitchen",
+"Confirm with roommate",
+"Essential",
+"Enough for you",
+"Roommate may already furnish most of the kitchen. Confirm quantities first.",
+1],
+["Cutlery",
+"Kitchen",
+"Confirm with roommate",
+"Essential",
+"Set for 1+",
+"Check what's already there.",
+1],
+["Food storage containers",
+"Kitchen",
+"Confirm with roommate",
+"Useful",
+"A few",
+"Check existing supply; buy only if short.",
+1],
+["Dish soap, sponge and dish towels",
+"Kitchen",
+"Confirm with roommate",
+"Essential",
+"Starter supply",
+"Check what the roommate has.",
+1],
+["Small appliances (kettle, toaster, microwave, etc.)",
+"Kitchen",
+"Confirm with roommate",
+"Useful",
+"As needed",
+"Roommate may already provide these. Make an inventory before buying.",
+1],
+["Garbage / recycling bags",
+"Kitchen / cleaning",
+"Need to check",
+"Useful",
+"Starter supply",
+"Check what bags are needed and what you already have.",
+1],
+["Dirty-laundry hamper",
+"Laundry",
+"Have it / bringing",
+"Useful",
+"1",
+"You already have a hamper.",
+0],
+["Laundry baskets",
+"Laundry",
+"Need to buy",
+"Useful",
+"At least 1",
+"You said you do not have laundry baskets.",
+0],
+["Laundry detergent",
+"Laundry",
+"Need to check",
+"Essential",
+"",
+"Bring any you already own or buy a starter supply.",
+1],
+["Garbage cans / wastebaskets",
+"Cleaning",
+"Have it / bringing",
+"Useful",
+"Some",
+"You can bring some; check how many rooms need one.",
+0],
+["Broom and dustpan",
+"Cleaning",
+"Confirm with roommate",
+"Useful",
+"1 set",
+"Check whether the apartment / roommate already has them.",
+1],
+["Vacuum",
+"Cleaning",
+"Confirm with roommate",
+"Essential",
+"1",
+"First confirm whether your roommate already has a suitable vacuum. Because there are cats in the home and you have cat allergies, if the existing one is poor or unavailable, prioritize a sealed HEPA / good pet-hair model rather than buying a duplicate.",
+0],
+["Mop / floor cleaner",
+"Cleaning",
+"Confirm with roommate",
+"Useful",
+"As needed",
+"Check floor type and whether cleaning equipment is already supplied.",
+1],
+["All-purpose cleaner and cloths",
+"Cleaning",
+"Confirm with roommate",
+"Useful",
+"Starter kit",
+"Avoid duplicates; check what cleaning products are already there.",
+1],
+["Mattress / furniture moving blankets",
+"Moving supplies",
+"Confirm with roommate",
+"Useful",
+"As needed",
+"Borrow or rent if possible; protect furniture during transport.",
+1],
+["Moving boxes / reusable totes",
+"Moving supplies",
+"Need to check",
+"Essential",
+"As needed",
+"Count what needs packing; borrow boxes or use sturdy bags where practical.",
+1],
+["Packing tape and marker",
+"Moving supplies",
+"Need to buy",
+"Useful",
+"1 each",
+"For sealing and labelling boxes.",
+1],
+["Straps / tie-downs",
+"Moving supplies",
+"Confirm with roommate",
+"Useful",
+"As needed",
+"Only needed if the vehicle / movers require them.",
+1],
+["Dolly / hand truck",
+"Moving supplies",
+"Confirm with roommate",
+"Useful",
+"1",
+"Borrow or rent rather than buy if possible.",
+1],
+["Work gloves",
+"Moving supplies",
+"Need to check",
+"Useful",
+"1 pair",
+"Helpful for carrying furniture and boxes.",
+1],
+["Utility knife / box cutter",
+"Moving supplies",
+"Confirm with roommate",
+"Useful",
+"1",
+"Useful for unpacking; check whether one is already available.",
+1],
+["Basic toolkit (screwdriver, hammer, pliers)",
+"Tools / maintenance",
+"Confirm with roommate",
+"Useful",
+"1 basic set",
+"Check what is already in the household before purchasing.",
+1],
+["Batteries, hooks and picture-hanging supplies",
+"Tools / maintenance",
+"Need to check",
+"Optional",
+"",
+"Wait until you know what needs installing.",
+1],
+["First-night essentials bag",
+"Move-in day",
+"Need to prepare",
+"Essential",
+"1 bag",
+"Pack separately: toiletries, medication, phone charger, change of clothes, towel, toilet paper, hand soap, bedding and a few basic kitchen items.",
+1],
+["Important documents / lease / ID",
+"Admin",
+"Need to prepare",
+"Essential",
+"",
+"Keep the lease, ID, insurance details and any move-in instructions in one easy-to-find folder or phone folder.",
+1],
+["Keys, fobs and access instructions",
+"Admin",
+"Need to confirm",
+"Essential",
+"",
+"Confirm key/fob handover, building entry, buzzer instructions, mailbox key and who to contact if access fails.",
+1],
+["Move-in condition photos / inspection notes",
+"Admin",
+"Need to prepare",
+"Essential",
+"",
+"Photograph existing damage and keep a copy of inspection notes.",
+1],
+["Internet / router / service setup",
+"Admin / utilities",
+"Need to confirm",
+"Essential",
+"",
+"Confirm who is arranging internet, whether a modem/router is already supplied, the activation date, and how you will get the Wi-Fi details.",
+1],
+["Address changes / mail forwarding",
+"Admin",
+"Need to check",
+"Useful",
+"",
+"Update important accounts as appropriate.",
+1],
+["Tenant insurance",
+"Admin",
+"Need to confirm",
+"Essential",
+"",
+"Check lease requirements and coverage dates.",
+1],
+["Measure bedroom, doorway and twin-mattress route",
+"Move-in planning",
+"Need to prepare",
+"Essential",
+"Before move",
+"Measure the bedroom space and the route through doors, stairs and hallways. Make sure the twin mattress and desk can get in.",
+1],
+["Check window measurements and curtain permissions",
+"Bedroom / windows",
+"Need to check apartment",
+"Useful",
+"As needed",
+"Do this during the inspection before buying curtains or rods. Confirm whether wall mounting is allowed.",
+1],
+["Check closet space and storage",
+"Bedroom / storage",
+"Need to check apartment",
+"Useful",
+"",
+"See what closet, shelves and drawers are already provided before buying organizers.",
+1],
+["Laundry access: washer, dryer and rules",
+"Laundry",
+"Need to confirm",
+"Essential",
+"",
+"Confirm whether laundry is in-unit, shared, or off-site; check payment method, hours and any building rules.",
+1],
+["Drying rack / clothesline",
+"Laundry",
+"Confirm with roommate",
+"Optional",
+"1",
+"Only needed if there is no convenient dryer or you prefer air-drying. Check what is already available.",
+1],
+["Laundry basket size / carrying style",
+"Laundry",
+"Need to decide",
+"Useful",
+"1–2",
+"Choose the style and size for the Laundry baskets item above. This is a decision, not a second basket purchase; enter the cost on Laundry baskets only.",
+1],
+["Bathroom wastebasket",
+"Bathroom",
+"Need to check",
+"Useful",
+"1",
+"You can bring some garbage cans; check whether one is a suitable size for the bathroom before buying another.",
+1],
+["Shower caddy / toiletries organizer",
+"Bathroom",
+"Optional",
+"Optional",
+"1",
+"Only if the shower has nowhere convenient to keep your toiletries.",
+1],
+["Dish drying rack",
+"Kitchen",
+"Confirm with roommate",
+"Useful",
+"1",
+"Check whether there is a dishwasher and/or an existing drying rack before buying.",
+1],
+["Food basics for first few days",
+"Kitchen / move-in day",
+"Need to prepare",
+"Useful",
+"Starter groceries",
+"Plan a small first grocery shop so you have breakfast, simple meals, snacks and drinks without unpacking everything first.",
+1],
+["Paper towels / tissues / paper napkins",
+"Kitchen / household",
+"Need to check",
+"Useful",
+"Starter supply",
+"Check what your roommate already keeps in the apartment.",
+1],
+["Lint roller / reusable pet-hair remover",
+"Cat household",
+"Need to check",
+"Useful",
+"1",
+"Useful for removing cat hair from clothes and soft furnishings. Check whether the household already has one.",
+1],
+["HEPA air purifier",
+"Cat household",
+"Optional",
+"Optional",
+"1",
+"Possible additional help for airborne particles in your bedroom. Confirm whether your roommate already has one; not a substitute for cleaning or a good vacuum.",
+1],
+["Replaceable vacuum filters / bags",
+"Cat household / cleaning",
+"Need to check",
+"Useful",
+"As needed",
+"If you will use an existing vacuum, check its filter condition and whether replacement filters or bags are needed.",
+1],
+["Microfibre cloths",
+"Cleaning",
+"Confirm with roommate",
+"Useful",
+"A few",
+"Useful for dusting and wiping surfaces; check the existing cleaning kit before buying.",
+1],
+["Move-in day cleaning kit",
+"Cleaning / move-in day",
+"Need to prepare",
+"Useful",
+"1 small tote",
+"Keep cleaner, cloths, paper towels, garbage bags and gloves accessible so you can clean key surfaces before unpacking.",
+1],
+["First-aid kit and basic supplies",
+"Safety / household",
+"Need to check",
+"Useful",
+"1",
+"Check whether the household already has a stocked kit; avoid buying duplicates.",
+1],
+["Flashlight and spare batteries",
+"Safety / household",
+"Need to check",
+"Useful",
+"1",
+"Useful for power outages and checking dark storage areas. Check what is already available.",
+1],
+["Check smoke / carbon-monoxide alarms",
+"Safety / apartment",
+"Need to check apartment",
+"Essential",
+"At move-in",
+"Locate alarms and check that they appear present and functional. Report missing or malfunctioning equipment to the landlord; do not disable or remove alarms.",
+1],
+["Confirm parking, loading area and elevator booking",
+"Move-in logistics",
+"Need to confirm",
+"Essential",
+"Before move day",
+"Ask the building/landlord about loading access, visitor parking, elevator reservations and move-in time restrictions, if applicable.",
+1],
+["Confirm moving vehicle / helpers / timing",
+"Move-in logistics",
+"Need to confirm",
+"Essential",
+"",
+"Arrange transport and who is helping; make sure the mattress and desk fit in the vehicle.",
+1],
+["Keep chargers and daily-use essentials accessible",
+"Move-in day",
+"Need to prepare",
+"Useful",
+"1 small bag",
+"Pack phone/PC accessories and anything you need immediately rather than burying them in boxes.",
+1],
+["Confirm garbage, recycling and organics setup",
+"Apartment / roommate checks",
+"Need to confirm",
+"Useful",
+"",
+"Find the correct bins and collection arrangements for the building/municipality. You already have some garbage cans, so check what fits.",
+1],
+["Confirm shared apartment inventory with roommate",
+"Apartment / roommate checks",
+"Need to confirm",
+"Essential",
+"",
+"Ask what is already supplied in the kitchen, bathroom and cleaning cupboard so you do not buy duplicates.",
+1],
+["Record meter readings / utility handover if applicable",
+"Admin",
+"Need to check",
+"Optional",
+"",
+"Only if the lease or utility setup requires it; take dated photos of any relevant readings.",
+1],
+["Confirm lease, rent due date and payment method",
+"Admin / lease",
+"Need to confirm",
+"Essential",
+"",
+"Make sure you know when rent is due, how it is paid, what the lease says about move-in, and any deposits or initial payments.",
+1],
+["Confirm which utilities are included and who pays",
+"Admin / utilities",
+"Need to confirm",
+"Essential",
+"",
+"Clarify electricity, heat, water and internet responsibilities so nothing is missed or duplicated.",
+1],
+["Save landlord / superintendent and emergency maintenance contacts",
+"Admin / apartment",
+"Need to prepare",
+"Useful",
+"",
+"Keep the normal maintenance contact and after-hours emergency contact somewhere accessible.",
+1],
+["Confirm mailbox key, buzzer / intercom and visitor access",
+"Admin / access",
+"Need to confirm",
+"Useful",
+"",
+"Ask how mail is accessed, how visitors are buzzed in and whether a separate mailbox key or fob is required.",
+1],
+["Check door and window locks and entry instructions",
+"Safety / apartment",
+"Need to check apartment",
+"Essential",
+"",
+"During the inspection, confirm locks work and understand the building entrance and unit access. Report issues to the landlord.",
+1],
+["Check included major appliances and confirm they work",
+"Kitchen / apartment",
+"Need to check apartment",
+"Essential",
+"",
+"Check the refrigerator, stove, oven and dishwasher if included. Note any existing damage or faults in the move-in condition record.",
+1],
+["Find thermostat, heating and ventilation controls",
+"Apartment setup",
+"Need to check apartment",
+"Useful",
+"",
+"Learn how heating and ventilation are controlled and whether there are any building-specific instructions.",
+1],
+["Locate electrical panel and water shut-off information",
+"Safety / apartment",
+"Need to check apartment",
+"Useful",
+"",
+"Find out where the breaker panel is and who to contact about a water shut-off or leak. Do not operate unfamiliar building equipment unless instructed.",
+1],
+["Test Wi-Fi / internet signal where the desk and bed will be",
+"Office / electronics",
+"Need to prepare",
+"Useful",
+"",
+"After internet is active, check that the signal reaches your office setup and bedroom. Check wired Ethernet options for the desktop if useful.",
+1],
+["Plan desk and PC placement around outlets and cable reach",
+"Office / electronics",
+"Need to check apartment",
+"Useful",
+"",
+"Check desk dimensions, outlet locations and cable reach before moving the desk and PC into place.",
+1],
+["Confirm a spare-key / lockout plan",
+"Admin / access",
+"Need to confirm",
+"Useful",
+"",
+"Understand whether a spare key exists, who can hold it and what to do if you are locked out. Follow the lease/building rules.",
+1],
+["Check bedroom window coverings and screens",
+"Bedroom / windows",
+"Need to check apartment",
+"Useful",
+"",
+"Along with curtain measurements, check whether blinds and insect screens are already installed and usable.",
+1],
+["Update address with important accounts and contacts",
+"Admin",
+"Need to check",
+"Useful",
+"",
+"Update banks, employer, insurance, government accounts and subscriptions as applicable; the address-change task is not complete until the important ones are done.",
+1],
+["Confirm where deliveries and parcels are left",
+"Apartment / access",
+"Need to confirm",
+"Optional",
+"",
+"Check whether parcels go to the unit door, lobby, parcel lockers or a pickup point.",
+1],
+["Take photos of appliance condition and serial/model labels if useful",
+"Admin / move-in record",
+"Need to prepare",
+"Optional",
+"",
+"Useful for documenting pre-existing damage and keeping appliance details for future maintenance. Avoid photographing private information belonging to others.",
+1]];
+// Local browser storage and checklist status definitions
+const KEY="apartmentMoveMaster.v5", OLD_KEYS=["apartmentMoveMaster.v4",
+"apartmentMoveMaster.v3",
+"apartmentMoveMaster.v2"];
+const STATUSES=["Have it / bringing",
+"Roommate has it / provided",
+"Need to buy",
+"Confirm with roommate",
+"Need to check apartment",
+"Need to check",
+"Need to decide",
+"Need to prepare",
+"Need to confirm",
+"Done / arranged",
+"Not bringing",
+"Optional"];
+const ESTIMATES= {
+  "Twin mattress":0,"Mattress moving bag (twin)":15,"Low twin mattress support / platform":75,"Existing bed frame":0,"Sheets, pillows, pillowcases and extra blankets":0,"Nightstand":0,"Dresser":0,"Clothes":0,"Clothing hangers":0,"Curtains and curtain rods":60,"Mattress protector":20,"Bedside lamp":20,"Desk":0,"Desktop PC":0,"Monitor(s), keyboard, mouse and headset":120,"Power bar / surge protector":25,"PC power, display and network cables":20,"Desk chair":80,"Bookcase":0,"Books":0,"Organizer drawers":0,"Toiletries":0,"Bath towels":30,"Hand towels / washcloths":15,"Bath mat":15,"Shower curtain, liner and hooks":20,"Toilet brush and plunger":20,"Toilet paper and hand soap":10,"Bathroom scale":0,"Cooking pans":0,"Cooking pot / saucepan":25,"Spatula":0,"Cooking knives":0,"Kitchen scissors":0,"Cutting board":12,"Can opener":10,"Colander / strainer":12,"Other cooking utensils (spoon, tongs, whisk)":20,"Plates, bowls, cups and mugs":35,"Cutlery":15,"Food storage containers":20,"Dish soap, sponge and dish towels":12,"Small appliances (kettle, toaster, microwave, etc.)":100,"Garbage / recycling bags":12,"Dirty-laundry hamper":0,"Laundry baskets":25,"Laundry detergent":15,"Garbage cans / wastebaskets":0,"Broom and dustpan":20,"Vacuum":250,"Mop / floor cleaner":30,"All-purpose cleaner and cloths":15,"Mattress / furniture moving blankets":20,"Moving boxes / reusable totes":25,"Packing tape and marker":8,"Straps / tie-downs":15,"Dolly / hand truck":20,"Work gloves":12,"Utility knife / box cutter":8,"Basic toolkit (screwdriver, hammer, pliers)":30,"Batteries, hooks and picture-hanging supplies":20,"First-night essentials bag":0,"Important documents / lease / ID":0,"Keys, fobs and access instructions":0,"Move-in condition photos / inspection notes":0,"Internet / router / service setup":90,"Address changes / mail forwarding":60,"Tenant insurance":25,"Measure bedroom, doorway and twin-mattress route":0,"Check window measurements and curtain permissions":0,"Check closet space and storage":0,"Laundry access: washer, dryer and rules":0,"Drying rack / clothesline":25,"Laundry basket size / carrying style":0,"Bathroom wastebasket":10,"Shower caddy / toiletries organizer":15,"Dish drying rack":20,"Food basics for first few days":60,"Paper towels / tissues / paper napkins":15,"Lint roller / reusable pet-hair remover":10,"HEPA air purifier":150,"Replaceable vacuum filters / bags":30,"Microfibre cloths":10,"Move-in day cleaning kit":25,"First-aid kit and basic supplies":20,"Flashlight and spare batteries":15,"Check smoke / carbon-monoxide alarms":0,"Confirm parking, loading area and elevator booking":0,"Confirm moving vehicle / helpers / timing":150,"Keep chargers and daily-use essentials accessible":0,"Confirm garbage, recycling and organics setup":0,"Confirm shared apartment inventory with roommate":0,"Record meter readings / utility handover if applicable":0,"Confirm lease, rent due date and payment method":0,"Confirm which utilities are included and who pays":0,"Save landlord / superintendent and emergency maintenance contacts":0,"Confirm mailbox key, buzzer / intercom and visitor access":0,"Check door and window locks and entry instructions":0,"Check included major appliances and confirm they work":0,"Find thermostat, heating and ventilation controls":0,"Locate electrical panel and water shut-off information":0,"Test Wi-Fi / internet signal where the desk and bed will be":0,"Plan desk and PC placement around outlets and cable reach":0,"Confirm a spare-key / lockout plan":0,"Check bedroom window coverings and screens":0,"Update address with important accounts and contacts":0,"Confirm where deliveries and parcels are left":0,"Take photos of appliance condition and serial/model labels if useful":0
+};
+// Application state
 let data=[],filterStatus="",showSuggestions=true,editing=null,toastTimer=null;
+// DOM helpers and formatting utilities
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const keyName=s=>String(s??"").trim().toLocaleLowerCase();
 const money=n=>new Intl.NumberFormat("en-CA",{style:"currency",currency:"CAD"}).format(Number(n)||0);
+// Cost totals are calculated from the current item data.
 function updateCostSummary(){
  const remaining=data.filter(x=>x.status==="Need to buy").reduce((sum,x)=>sum+(Number(x.cost)||0),0);
  const all=data.reduce((sum,x)=>sum+(Number(x.cost)||0),0);
@@ -134,6 +1460,7 @@ function updateCostSummary(){
 }
 function safeLoad(k){try{const x=JSON.parse(localStorage.getItem(k)||"null");return Array.isArray(x)?x:(x&&Array.isArray(x.items)?x.items:null)}catch(e){return null}}
 function normalizeItem(x,i){return {id:String(x.id||("item-"+Date.now()+"-"+i)),name:String(x.name||"Untitled item"),cat:String(x.cat||"Other"),status:STATUSES.includes(x.status)?x.status:"Need to check",priority:["Essential","Useful","Optional","Personal"].includes(x.priority)?x.priority:"Useful",qty:String(x.qty||""),cost:(x.cost===null||x.cost===undefined||x.cost==="")?"":Math.max(0,Number(x.cost)||0),notes:String(x.notes||""),suggested:!!x.suggested}}
+// Load the saved checklist, or create the initial checklist.
 function initialize(){
  let saved=safeLoad(KEY);if(!saved){for(const k of OLD_KEYS){saved=safeLoad(k);if(saved)break}}
  if(saved){data=saved.map(normalizeItem);data.forEach(x=>{if((x.cost===""||x.cost===undefined)&&Object.prototype.hasOwnProperty.call(ESTIMATES,x.name))x.cost=ESTIMATES[x.name];if(x.name==="Laundry basket size / carrying style"&&x.notes.includes("you already have a dirty-clothes hamper")){x.status="Need to decide";x.notes="Choose the style and size for the Laundry baskets item above. This is a decision, not a second basket purchase; enter the cost on Laundry baskets only."}});const names=new Set(data.map(x=>keyName(x.name)));seed.forEach((r,i)=>{if(!names.has(keyName(r[0]))){data.push({id:"seed-"+i,name:r[0],cat:r[1],status:r[2],priority:r[3],qty:r[4],cost:ESTIMATES[r[0]]??"",notes:r[5],suggested:!!r[6]});names.add(keyName(r[0]))}})}
@@ -147,6 +1474,7 @@ function setup(){
  $("istat").innerHTML=STATUSES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
  $("statusFilter").innerHTML='<option value="">All statuses</option>'+STATUSES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
 }
+// Rebuild the visible checklist and dashboard from application state.
 function render(){
  const cats=[...new Set(data.map(x=>x.cat))].sort((a,b)=>a.localeCompare(b)),oldCat=$("category").value;
  $("category").innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");if(cats.includes(oldCat))$("category").value=oldCat;
@@ -163,9 +1491,11 @@ function render(){
  const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
  document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;save();render()}});document.querySelectorAll("[data-cost]").forEach(input=>{input.oninput=()=>{const x=data.find(x=>x.id===input.dataset.cost);if(x){x.cost=input.value===""?"":Math.max(0,Number(input.value)||0);save();updateCostSummary()}}});
 }
+// Add, edit, and remove checklist items.
 function add(){editing=null;$("form").reset();$("formtitle").textContent="Add item";$("iid").value="";$("istat").value="Need to check";$("iprio").value="Useful";$("del").classList.add("hidden");$("dlg").showModal()}
 function edit(id){const x=data.find(x=>x.id===id);if(!x)return;editing=id;$("formtitle").textContent="Edit item";$("iid").value=id;$("iname").value=x.name;$("icat").value=x.cat;$("istat").value=x.status;$("iprio").value=x.priority;$("iqty").value=x.qty;$("inotes").value=x.notes;$("isuggest").checked=x.suggested;$("del").classList.remove("hidden");$("dlg").showModal()}
 function remove(id){const x=data.find(x=>x.id===id);if(x&&confirm(`Delete “${x.name}”?`)){data=data.filter(x=>x.id!==id);save();render();notify("Item deleted")}}
+// User interface event handlers
 $("form").onsubmit=e=>{e.preventDefault();const name=$("iname").value.trim(),cat=$("icat").value.trim();if(!name||!cat)return;const previous=editing?data.find(y=>y.id===editing):null;const x={id:editing||("custom-"+Date.now()),name,cat,status:$("istat").value,priority:$("iprio").value,qty:$("iqty").value.trim(),cost:previous?previous.cost:"",notes:$("inotes").value.trim(),suggested:$("isuggest").checked};if(editing){const i=data.findIndex(y=>y.id===editing);if(i>=0)data[i]=x}else data.push(x);save();$("dlg").close();render();notify("Saved")};
 $("del").onclick=()=>{if(editing){$("dlg").close();remove(editing)}};$("add").onclick=add;$("cancel").onclick=()=>$("dlg").close();$("search").oninput=render;$("category").onchange=render;$("statusFilter").onchange=render;$("sort").onchange=render;
 $("suggestions").onclick=()=>{showSuggestions=!showSuggestions;$("suggestions").textContent=showSuggestions?"Hide suggestions":"Show suggestions";render()};
@@ -177,4 +1507,6 @@ $("createAccountBtn").onclick=async()=>{try{await createUserWithEmailAndPassword
 $("signOutBtn").onclick=async()=>{if(cloudUnsubscribe){cloudUnsubscribe();cloudUnsubscribe=null;}cloudReady=false;cloudUser=null;await signOut(auth);setAuthControls(false);setCloudStatus("Signed out","This browser will keep its local copy. Sign in again to synchronize.","Local only");};
 setup();initialize();render();setAuthControls(false);
 onAuthStateChanged(auth,user=>{if(user)connectCloud(user);else{cloudUser=null;cloudReady=false;setAuthControls(false);if(!$("cloudHeading").textContent.startsWith("Signed out"))setCloudStatus("Cloud sync not connected","Sign in to sync this checklist between your devices. On first setup, use the device with your most up-to-date checklist.","Local changes are saved in this browser.");}});
-</script></body></html>
+</script>
+</body>
+</html>
