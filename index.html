@@ -197,6 +197,41 @@ h1 {
 .toolbar button {
   white-space:nowrap
 }
+.group-tools {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  margin:-1px 0 10px
+}
+.group-select {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  color:#526273;
+  font-size:13px;
+  font-weight:750
+}
+.group-select select {
+  min-width:190px;
+  border:1px solid #d5dce4;
+  border-radius:9px;
+  padding:9px 10px;
+  background:#fff;
+  color:var(--ink);
+  font:inherit
+}
+.group-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:7px
+}
+.drag-placeholder {
+  display:block;
+  width:24px;
+  height:24px
+}
 .hint {
   font-size:12px;
   color:var(--muted);
@@ -218,6 +253,33 @@ h1 {
 .grouphead span {
   font-size:12px;
   color:var(--muted)
+}
+.group-toggle {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  border:0;
+  padding:2px 0;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  font-weight:750;
+  text-align:left;
+  cursor:pointer
+}
+.group-toggle:focus-visible {
+  outline:2px solid #9ab6d0;
+  outline-offset:4px;
+  border-radius:4px
+}
+.group-chevron {
+  width:12px;
+  color:var(--muted);
+  font-size:14px;
+  line-height:1
+}
+.group-items[hidden] {
+  display:none
 }
 .item {
   display:grid;
@@ -477,6 +539,23 @@ dialog::backdrop {
   .toolbar input {
     grid-column:auto
   }
+  .group-tools {
+    align-items:stretch
+  }
+  .group-select {
+    justify-content:space-between;
+    width:100%
+  }
+  .group-select select {
+    flex:1;
+    min-width:0
+  }
+  .group-actions {
+    width:100%
+  }
+  .group-actions .btn {
+    flex:1
+  }
   .item {
     grid-template-columns:28px minmax(0,1fr) auto;
     gap:8px
@@ -519,7 +598,7 @@ dialog::backdrop {
     max-width:none;
     padding:0
   }
-  .actions,.toolbar,.hint,.actions2,.footer,.item select {
+  .actions,.toolbar,.group-tools,.hint,.actions2,.footer,.item select {
     display:none!important
   }
   .stats {
@@ -532,6 +611,15 @@ dialog::backdrop {
   }
   .group {
     break-inside:avoid
+  }
+  .group-items[hidden] {
+    display:block!important
+  }
+  .group-toggle {
+    cursor:default
+  }
+  .group-chevron {
+    display:none
   }
   .note {
     break-inside:avoid
@@ -568,6 +656,7 @@ dialog::backdrop {
 <div class="progressbox"><div style="display:flex;justify-content:space-between;gap:12px"><strong>Move readiness</strong><strong id="pct">0%</strong></div><div class="bar"><div class="fill" id="fill"></div></div><div class="small" id="done">Resolved: 0 of 0 items</div></div>
 
 <div class="toolbar"><input id="search" placeholder="Search items, categories or notes…" aria-label="Search items"><select id="category" aria-label="Filter by category"><option value="">All categories</option></select><select id="statusFilter" aria-label="Filter by status"><option value="">All statuses</option></select><select id="sort" aria-label="Sort items"><option value="category">Sort by category</option><option value="priority">Sort by priority</option><option value="status">Sort by status</option><option value="name">Sort by name</option></select><button class="btn" id="suggestions" title="Show or hide items marked as assistant suggestions." aria-label="Show or hide assistant suggestions">Hide suggestions</button></div>
+<div class="group-tools"><label class="group-select" for="groupBy">Group items by <select id="groupBy" aria-label="Group items by"><option value="category">Category</option><option value="status">Status</option><option value="priority">Priority</option><option value="completion">Completion (resolved / not resolved)</option><option value="suggestions">Checklist type</option><option value="cost">Cost estimate</option></select></label><div class="group-actions"><button class="btn" type="button" id="collapseAll" title="Collapse every group currently shown by your filters.">Collapse all</button><button class="btn" type="button" id="expandAll" title="Expand every group currently shown by your filters.">Expand all</button></div></div>
 <p class="hint">Every item has its own <strong>Estimated cost (CAD)</strong> field beside it. Edit the amount there; the totals at the top update automatically. Starter amounts are rough planning estimates, not live store quotes. Use “Roommate has it / provided” when a shared item is already covered.</p>
 <div id="list"></div>
 <p class="footer">Changes are saved locally and, when signed in, synchronized through your private cloud checklist. Export backup remains available as an independent safety copy.</p>
@@ -1486,6 +1575,7 @@ const ESTIMATES= {
 };
 // Application state
 let data=[],filterStatus="",showSuggestions=true,editing=null,toastTimer=null;
+let groupByMode="category",collapsedGroups=new Set(),visibleGroupKeys=[];
 // DOM helpers and formatting utilities
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1513,14 +1603,55 @@ function initialize(){
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data));queueCloudSave();}catch(e){notify("Could not save in this browser. Export a backup to protect your changes.")}}
 function notify(msg){const t=$("toast");t.textContent=msg;t.classList.remove("hidden");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add("hidden"),2400)}
+function saveGroupPreferences(){
+ try {
+  localStorage.setItem(KEY+".groupBy",groupByMode);
+  localStorage.setItem(KEY+".collapsedGroups",JSON.stringify([...collapsedGroups]));
+ } catch(e) {}
+}
 function statusClass(s){if(["Have it / bringing","Roommate has it / provided","Done / arranged","Packed","Not bringing"].includes(s))return "owned";if(s==="Need to buy")return "buy";if(["Need to prepare","Need to decide","In progress"].includes(s))return "ready";return "check"}
 function setup(){
  $("istat").innerHTML=STATUSES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
  $("statusFilter").innerHTML='<option value="">All statuses</option>'+STATUSES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
+ try {
+  const savedGroupBy=localStorage.getItem(KEY+".groupBy");
+  if(["category","status","priority","completion","suggestions","cost"].includes(savedGroupBy))groupByMode=savedGroupBy;
+  const savedCollapsed=JSON.parse(localStorage.getItem(KEY+".collapsedGroups")||"[]");
+  if(Array.isArray(savedCollapsed))collapsedGroups=new Set(savedCollapsed.filter(x=>typeof x==="string"));
+ } catch(e) {}
+ $("groupBy").value=groupByMode;
+}
+const RESOLVED_STATUSES=["Have it / bringing","Roommate has it / provided","Done / arranged","Packed","Not bringing"];
+function isResolvedStatus(status){return RESOLVED_STATUSES.includes(status)}
+function getGroupLabel(item,mode){
+ switch(mode){
+  case "status": return item.status||"No status";
+  case "priority": return item.priority||"No priority";
+  case "completion": return isResolvedStatus(item.status)?"Resolved":"Not resolved";
+  case "suggestions": return item.suggested?"Assistant suggestions":"Main checklist";
+  case "cost":
+   return item.cost===""||item.cost===undefined?"Not estimated":(Number(item.cost)>0?"Has estimate":"No purchase planned");
+  case "category": default: return item.cat||"Uncategorized";
+ }
+}
+function compareGroupLabels(a,b,mode){
+ if(mode==="category")return a.localeCompare(b);
+ if(mode==="status")return STATUSES.indexOf(a)-STATUSES.indexOf(b);
+ if(mode==="priority"){
+  const rank={"Essential":0,"Useful":1,"Personal":2,"Optional":3};
+  return (rank[a]??9)-(rank[b]??9)||a.localeCompare(b);
+ }
+ if(mode==="completion")return (a==="Resolved"?0:1)-(b==="Resolved"?0:1);
+ if(mode==="suggestions")return (a==="Main checklist"?0:1)-(b==="Main checklist"?0:1);
+ if(mode==="cost"){
+  const rank={"Has estimate":0,"No purchase planned":1,"Not estimated":2};
+  return (rank[a]??9)-(rank[b]??9);
+ }
+ return a.localeCompare(b);
 }
 // Rebuild the visible checklist and dashboard from application state.
 function refreshProgress(){
- const n=data.length,have=data.filter(x=>x.status==="Have it / bringing").length,buy=data.filter(x=>x.status==="Need to buy").length,confirm=data.filter(x=>["Confirm with roommate","Need to check apartment","Need to check","Need to confirm"].includes(x.status)).length,decide=data.filter(x=>["Need to decide","Need to prepare"].includes(x.status)).length,resolved=data.filter(x=>["Have it / bringing","Roommate has it / provided","Done / arranged","Packed","Not bringing"].includes(x.status)).length;
+ const n=data.length,have=data.filter(x=>x.status==="Have it / bringing").length,buy=data.filter(x=>x.status==="Need to buy").length,confirm=data.filter(x=>["Confirm with roommate","Need to check apartment","Need to check","Need to confirm"].includes(x.status)).length,decide=data.filter(x=>["Need to decide","Need to prepare"].includes(x.status)).length,resolved=data.filter(x=>isResolvedStatus(x.status)).length;
  $("total").textContent=n;$("have").textContent=have;$("buy").textContent=buy;$("confirm").textContent=confirm;$("decide").textContent=decide;$("resolved").textContent=resolved;
  updateCostSummary();
  const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
@@ -1530,15 +1661,54 @@ function render(){
  $("category").innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");if(cats.includes(oldCat))$("category").value=oldCat;
  $("icat").innerHTML=cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");
  if(cats.includes(editCat))$("icat").value=editCat;
- const q=$("search").value.trim().toLocaleLowerCase(),cat=$("category").value,status=$("statusFilter").value,sort=$("sort").value;
- let arr=data.filter(x=>(!status||x.status===status)&&(!cat||x.cat===cat)&&(showSuggestions||!x.suggested)&&(!q||(x.name+" "+x.notes+" "+x.cat+" "+x.status).toLocaleLowerCase().includes(q)));
+
+ const q=$("search").value.trim().toLocaleLowerCase(),cat=$("category").value,status=$("statusFilter").value,sort=$("sort").value,groupBy=$("groupBy").value||"category";
+ groupByMode=groupBy;
+ let arr=data.filter(x=>(!status||x.status===status)&&(!cat||x.cat===cat)&&(showSuggestions||!x.suggested)&&(!q||(x.name+" "+x.notes+" "+x.cat+" "+x.status+" "+x.priority).toLocaleLowerCase().includes(q)));
  const rank={Essential:0,Useful:1,Personal:2,Optional:3};
  const originalOrder=new Map(data.map((item,index)=>[item.id,index]));
  arr.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="priority"?(rank[a.priority]??9)-(rank[b.priority]??9):sort==="status"?STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status):a.cat.localeCompare(b.cat)||originalOrder.get(a.id)-originalOrder.get(b.id));
- const groups={};arr.forEach(x=>(groups[x.cat]??=[]).push(x));
- $("list").innerHTML=arr.length?Object.entries(groups).map(([cat,items])=>`<section class="group"><div class="grouphead"><h2>${esc(cat)}</h2><span>${items.length} item${items.length===1?"":"s"}</span></div>${items.map(item=>`<article class="item" data-item-id="${esc(item.id)}"><button type="button" class="drag-handle" draggable="true" title="Drag this item up or down within its category." aria-label="Drag ${esc(item.name)} to reorder">⠿</button><div><div class="name">${esc(item.name)}</div><div class="meta">${item.suggested?'<span class="suggest">Suggestion</span>':""}${esc(item.priority)}${item.qty?" · Qty: "+esc(item.qty):""}${item.notes?"<br>"+esc(item.notes):""}</div></div><select class="${statusClass(item.status)}" data-status="${esc(item.id)}" aria-label="Status for ${esc(item.name)}">${STATUSES.map(s=>`<option value="${esc(s)}" ${s===item.status?"selected":""}>${esc(s)}</option>`).join("")}</select><div class="costcell"><label for="cost-${esc(item.id)}">Estimated cost (CAD)</label><div class="costinput"><span>$</span><input id="cost-${esc(item.id)}" type="number" min="0" step="10" inputmode="decimal" placeholder="Not set" value="${item.cost!==""&&item.cost!==undefined?esc(item.cost):""}" data-cost="${esc(item.id)}" aria-label="Estimated cost in Canadian dollars for ${esc(item.name)}"></div><div class="costhint">${Number(item.cost)===0?"No new purchase planned / task only":(item.cost!==""&&item.cost!==undefined?"Budget estimate · editable":"Estimate not set")}</div></div><div class="actions2"><button class="mini" data-edit="${esc(item.id)}" aria-label="Edit ${esc(item.name)}">Edit</button><button class="mini" data-remove="${esc(item.id)}" aria-label="Delete ${esc(item.name)}" title="Delete this item from your checklist.">×</button></div></article>`).join("")}</section>`).join(""):'<div class="empty">No items match these filters.</div>';
+ const groups=new Map();
+ arr.forEach(item=>{
+  const label=getGroupLabel(item,groupBy);
+  if(!groups.has(label))groups.set(label,[]);
+  groups.get(label).push(item);
+ });
+ const groupEntries=[...groups.entries()].sort(([a],[b])=>compareGroupLabels(a,b,groupBy));
+ visibleGroupKeys=groupEntries.map(([label])=>JSON.stringify([groupBy,label]));
+ const renderItem=item=>{
+  const dragHandle=groupBy==="category"&&sort==="category"
+   ? `<button type="button" class="drag-handle" draggable="true" title="Drag this item up or down within its category." aria-label="Drag ${esc(item.name)} to reorder">⠿</button>`
+   : `<span class="drag-placeholder" aria-hidden="true"></span>`;
+  return `<article class="item" data-item-id="${esc(item.id)}">${dragHandle}<div><div class="name">${esc(item.name)}</div><div class="meta">${item.suggested?'<span class="suggest">Suggestion</span>':""}${esc(item.priority)}${item.qty?" · Qty: "+esc(item.qty):""}${item.notes?"<br>"+esc(item.notes):""}</div></div><select class="${statusClass(item.status)}" data-status="${esc(item.id)}" aria-label="Status for ${esc(item.name)}">${STATUSES.map(s=>`<option value="${esc(s)}" ${s===item.status?"selected":""}>${esc(s)}</option>`).join("")}</select><div class="costcell"><label for="cost-${esc(item.id)}">Estimated cost (CAD)</label><div class="costinput"><span>$</span><input id="cost-${esc(item.id)}" type="number" min="0" step="10" inputmode="decimal" placeholder="Not set" value="${item.cost!==""&&item.cost!==undefined?esc(item.cost):""}" data-cost="${esc(item.id)}" aria-label="Estimated cost in Canadian dollars for ${esc(item.name)}"></div><div class="costhint">${Number(item.cost)===0?"No new purchase planned / task only":(item.cost!==""&&item.cost!==undefined?"Budget estimate · editable":"Estimate not set")}</div></div><div class="actions2"><button class="mini" data-edit="${esc(item.id)}" aria-label="Edit ${esc(item.name)}">Edit</button><button class="mini" data-remove="${esc(item.id)}" aria-label="Delete ${esc(item.name)}" title="Delete this item from your checklist.">×</button></div></article>`;
+ };
+ $("list").innerHTML=arr.length?groupEntries.map(([label,items],groupIndex)=>{
+  const groupKey=JSON.stringify([groupBy,label]),collapsed=collapsedGroups.has(groupKey),itemsId="group-items-"+groupIndex;
+  return `<section class="group" data-group-key="${esc(groupKey)}"><div class="grouphead"><h2><button type="button" class="group-toggle" data-toggle-group="${esc(groupKey)}" aria-expanded="${!collapsed}" aria-controls="${itemsId}"><span class="group-chevron" aria-hidden="true">${collapsed?"▸":"▾"}</span>${esc(label)}</button></h2><span>${items.length} item${items.length===1?"":"s"}</span></div><div class="group-items" id="${itemsId}"${collapsed?" hidden":""}>${items.map(renderItem).join("")}</div></section>`;
+ }).join(""):'<div class="empty">No items match these filters.</div>';
+ document.querySelectorAll("[data-toggle-group]").forEach(button=>button.onclick=()=>{
+  const key=button.dataset.toggleGroup;
+  if(collapsedGroups.has(key))collapsedGroups.delete(key);else collapsedGroups.add(key);
+  saveGroupPreferences();
+  render();
+ });
  refreshProgress();
- document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;sel.className=statusClass(x.status);save();refreshProgress()}});// Keep the field stable while the user is typing. Update the visible totals immediately,
+ document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{
+  const item=data.find(entry=>entry.id===sel.dataset.status);
+  if(!item)return;
+  item.status=sel.value;
+  sel.className=statusClass(item.status);
+  save();
+  if(groupByMode==="status"||groupByMode==="completion"){
+    const itemId=item.id;
+    collapsedGroups.delete(JSON.stringify([groupByMode,getGroupLabel(item,groupByMode)]));
+    render();
+    const nextSelect=[...document.querySelectorAll("[data-status]")].find(next=>next.dataset.status===itemId);
+    if(nextSelect)nextSelect.focus({preventScroll:true});
+  } else {
+    refreshProgress();
+  }
+});// Keep the field stable while the user is typing. Update the visible totals immediately,
   // but persist to local storage and the cloud only after the field loses focus.
   // Reorder within the same category. The insertion marker follows the pointer,
   // so dropping near the top/bottom of a row inserts before/after that row.
@@ -1603,6 +1773,7 @@ function render(){
       if(item){
         item.cost=input.value===""?"":Math.max(0,Number(input.value)||0);
         save();
+        if(groupByMode==="cost")render();
       }
     };
   });
@@ -1615,6 +1786,9 @@ function remove(id){const x=data.find(x=>x.id===id);if(x&&confirm(`Delete “${x
 $("form").onsubmit=e=>{e.preventDefault();const name=$("iname").value.trim(),cat=$("icat").value.trim();if(!name||!cat)return;const previous=editing?data.find(y=>y.id===editing):null;const x={id:editing||("custom-"+Date.now()),name,cat,status:$("istat").value,priority:$("iprio").value,qty:$("iqty").value.trim(),cost:previous?previous.cost:"",notes:$("inotes").value.trim(),suggested:$("isuggest").checked};if(editing){const i=data.findIndex(y=>y.id===editing);if(i>=0)data[i]=x}else data.push(x);save();$("dlg").close();render();notify("Saved")};
 $("addCategory").onclick=()=>{const name=prompt("Enter a name for the new category:");if(!name)return;const category=name.trim();if(!category)return;const existing=[...$("icat").options].find(option=>option.value.toLocaleLowerCase()===category.toLocaleLowerCase());if(existing){$("icat").value=existing.value;return;}const option=document.createElement("option");option.value=category;option.textContent=category;$("icat").append(option);$("icat").value=category;};
 $("del").onclick=()=>{if(editing){$("dlg").close();remove(editing)}};$("add").onclick=add;$("cancel").onclick=()=>$("dlg").close();$("search").oninput=render;$("category").onchange=render;$("statusFilter").onchange=render;$("sort").onchange=render;
+$("groupBy").onchange=()=>{groupByMode=$("groupBy").value;saveGroupPreferences();render()};
+$("collapseAll").onclick=()=>{visibleGroupKeys.forEach(key=>collapsedGroups.add(key));saveGroupPreferences();render()};
+$("expandAll").onclick=()=>{visibleGroupKeys.forEach(key=>collapsedGroups.delete(key));saveGroupPreferences();render()};
 $("suggestions").onclick=()=>{showSuggestions=!showSuggestions;$("suggestions").textContent=showSuggestions?"Hide suggestions":"Show suggestions";$("suggestions").title=showSuggestions?"Hide items marked as assistant suggestions.":"Show items marked as assistant suggestions.";render()};
 $("export").onclick=()=>{const blob=new Blob([JSON.stringify({format:"apartment-move-checklist",version:4,exportedAt:new Date().toISOString(),items:data},null,2)],{type:"application/json"}),a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download="apartment-moving-checklist-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notify("Backup exported")};
 $("import").onclick=()=>$("file").click();$("file").onchange=async e=>{try{if(!e.target.files||!e.target.files[0])return;const j=JSON.parse(await e.target.files[0].text()),a=Array.isArray(j)?j:j.items;if(!Array.isArray(a)||!a.every(x=>x&&typeof x.name==="string"))throw new Error("Invalid file");if(confirm(`Replace your current ${data.length}-item checklist with the ${a.length}-item backup?`)){data=a.map(normalizeItem);save();render();notify("Backup imported")}}catch(e){alert("That backup file could not be read. Your current checklist was not changed.")}finally{e.target.value=""}};
