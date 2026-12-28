@@ -18,11 +18,15 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore,
+  collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   onSnapshot,
-  serverTimestamp
+  serverTimestamp,
+  writeBatch,
+  runTransaction
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 // Vercel preview deployments are isolated sandboxes; GitHub Pages is production.
@@ -51,9 +55,13 @@ export {
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
+  collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   onSnapshot,
-  serverTimestamp
+  serverTimestamp,
+  writeBatch,
+  runTransaction
 };
