@@ -14,7 +14,9 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   linkWithPopup,
+  linkWithRedirect,
   signOut
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -55,7 +57,9 @@ export {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   linkWithPopup,
+  linkWithRedirect,
   signOut,
   collection,
   doc,
