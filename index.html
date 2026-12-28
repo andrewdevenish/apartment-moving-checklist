@@ -28,7 +28,6 @@
       </div>
 
       <div class="actions" aria-label="Checklist actions">
-        <button class="btn primary" id="add" type="button">＋ Add item</button>
         <button class="btn" id="export" type="button">Export backup</button>
         <button class="btn" id="import" type="button">Import backup</button>
         <button class="btn" id="print" type="button">Print</button>
@@ -217,6 +216,9 @@
       cloud checklist. Export backup remains available as an independent safety copy.
     </p>
   </div>
+
+  <!-- Kept outside the header so desktop flex layout cannot affect fixed positioning. -->
+  <button class="btn primary floating-add" id="add" type="button">＋ Add item</button>
 
   <!-- Item editor dialog. The item list itself remains outside the dialog. -->
   <dialog id="dlg">
