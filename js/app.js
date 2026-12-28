@@ -14,11 +14,15 @@ import {
   PREVIEW_MODE,
   auth,
   db,
+  collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   onSnapshot,
   serverTimestamp,
+  writeBatch,
+  runTransaction,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -430,9 +434,16 @@ async function connectCloud(user) {
 
 /** Save pending edits before changing the selected cloud document. */
 async function flushCloudSave() {
-  if (cloudWriteTimer) {
+  const hadPendingTimer = Boolean(cloudWriteTimer);
+  if (hadPendingTimer) {
     clearTimeout(cloudWriteTimer);
     cloudWriteTimer = null;
+  }
+
+  // Finish any save already in flight before writing the newest local state.
+  if (cloudWriteInFlight) await cloudWritePromise;
+
+  if (hadPendingTimer && cloudUser && cloudReady) {
     cloudWritePromise = persistCloudSnapshot();
   }
   await cloudWritePromise;
@@ -1537,6 +1548,14 @@ if (PREVIEW_MODE) {
     "Sandbox · not syncing"
   );
 } else {
+  if (pendingInvitation) {
+    setCloudStatus(
+      "Shared planner invitation",
+      "Sign in with Google or your email account to accept the invitation and join the shared planner.",
+      "Invitation waiting"
+    );
+  }
+
   // Apply deferred cloud changes after the user leaves an interactive control.
   document.addEventListener("focusout", event => {
     if (event.target && event.target.matches("input, select, textarea, button")) {
