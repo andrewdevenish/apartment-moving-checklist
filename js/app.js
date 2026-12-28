@@ -1,0 +1,1024 @@
+/*
+ * Apartment Moving Checklist — application entry point.
+ *
+ * This module coordinates the page. Feature-specific rules are imported from
+ * focused modules:
+ *   - checklist.js: saved item format, starter data, status options
+ *   - grouping.js: group labels, sorting, and saved group preferences
+ *   - costs.js: currency totals and cost-field behaviour
+ *   - drag.js: same-category mouse/touch/keyboard reordering
+ *   - firebase.js: Firebase SDK setup and project connection
+ */
+
+import {
+  PREVIEW_MODE,
+  auth,
+  db,
+  doc,
+  getDoc,
+  setDoc,
+  onSnapshot,
+  serverTimestamp,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut
+} from "./firebase.js";
+
+import {
+  STORAGE_KEY,
+  STATUSES,
+  normalizeItem,
+  loadChecklist
+} from "./checklist.js";
+
+import {
+  isResolvedStatus,
+  getGroupLabel,
+  compareGroupLabels,
+  loadGroupPreferences,
+  saveGroupPreferences as persistGroupPreferences
+} from "./grouping.js";
+
+import {
+  updateCostSummary,
+  attachCostInputs
+} from "./costs.js";
+
+import { createDragController } from "./drag.js";
+
+// -----------------------------------------------------------------------------
+// Shared application state and small DOM helpers
+// -----------------------------------------------------------------------------
+
+const $ = id => document.getElementById(id);
+
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;"
+}[character]));
+
+const keyName = value => String(value ?? "").trim().toLocaleLowerCase();
+
+let data = loadChecklist();
+let showSuggestions = true;
+let editingItemId = null;
+let toastTimer = null;
+
+const savedGroupPreferences = loadGroupPreferences(STORAGE_KEY);
+let groupByMode = savedGroupPreferences.mode;
+const collapsedGroups = savedGroupPreferences.collapsedGroups;
+let visibleGroupKeys = [];
+
+// -----------------------------------------------------------------------------
+// Firebase cloud synchronization
+// -----------------------------------------------------------------------------
+
+let cloudUser = null;
+let cloudUnsubscribe = null;
+let cloudReady = false;
+let cloudWriteTimer = null;
+let applyingCloud = false;
+let pendingCloudItems = null;
+let cloudWriteInFlight = false;
+
+/** Return the one Firestore document belonging to the signed-in user. */
+function cloudDocument() {
+  return doc(db, "users", cloudUser.uid, "checklist", "current");
+}
+
+/** Update the account panel with a heading, explanation, and short state label. */
+function setCloudStatus(heading, message, state) {
+  $("cloudHeading").textContent = heading;
+  $("cloudMessage").textContent = message;
+  $("syncState").textContent = state;
+}
+
+/** Show the correct sign-in or sign-out controls for the current account state. */
+function setAuthControls(signedIn) {
+  $("authEmail").classList.toggle("hidden", signedIn);
+  $("authPassword").classList.toggle("hidden", signedIn);
+  $("signInBtn").classList.toggle("hidden", signedIn);
+  $("createAccountBtn").classList.toggle("hidden", signedIn);
+  $("signOutBtn").classList.toggle("hidden", !signedIn);
+}
+
+/**
+ * Apply a remote checklist only when the user is not interacting with a field.
+ *
+ * Replacing the list while an input is focused can interrupt typing or change
+ * the selection. In that case the latest remote version is held until focus
+ * leaves the controls and any pending local write has completed.
+ */
+function applyPendingCloudItems() {
+  if (!pendingCloudItems || cloudWriteInFlight || cloudWriteTimer) return;
+
+  const activeElement = document.activeElement;
+  const dialog = $("dlg");
+  const isEditingControl = activeElement &&
+    activeElement.matches("input, select, textarea, button");
+
+  if (isEditingControl || (dialog && dialog.open)) return;
+
+  const nextItems = pendingCloudItems;
+  pendingCloudItems = null;
+
+  if (JSON.stringify(nextItems) === JSON.stringify(data)) return;
+
+  applyingCloud = true;
+  data = nextItems;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  render();
+  applyingCloud = false;
+
+  setCloudStatus(
+    "Cloud sync is on",
+    "A change from your other device has been received.",
+    "Up to date"
+  );
+}
+
+/** Start listening to and synchronizing the signed-in user's checklist. */
+async function connectCloud(user) {
+  cloudUser = user;
+  cloudReady = false;
+
+  if (cloudUnsubscribe) {
+    cloudUnsubscribe();
+    cloudUnsubscribe = null;
+  }
+
+  setAuthControls(true);
+  setCloudStatus(
+    "Signed in · connecting…",
+    "Checking for your saved cloud checklist.",
+    "Connecting…"
+  );
+
+  const reference = cloudDocument();
+
+  try {
+    const firstSnapshot = await getDoc(reference);
+
+    if (!firstSnapshot.exists()) {
+      // The first signed-in device seeds the account. Use the device with the
+      // most up-to-date local checklist when setting up cloud sync for the first time.
+      await setDoc(reference, {
+        items: data,
+        updatedAt: serverTimestamp(),
+        schemaVersion: 1
+      });
+
+      cloudReady = true;
+      setCloudStatus(
+        "Cloud sync is on",
+        "This device initialized your cloud checklist. Open this same website and sign in on your other device.",
+        "Synced"
+      );
+    } else {
+      const remoteItems = firstSnapshot.data().items;
+
+      if (Array.isArray(remoteItems)) {
+        applyingCloud = true;
+        data = remoteItems.map(normalizeItem);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        render();
+        applyingCloud = false;
+      }
+
+      cloudReady = true;
+      setCloudStatus(
+        "Cloud sync is on",
+        "Your checklist is loaded from your account and will update across signed-in devices.",
+        "Synced"
+      );
+    }
+
+    cloudUnsubscribe = onSnapshot(
+      reference,
+      snapshot => {
+        if (!snapshot.exists()) return;
+
+        const remoteItems = snapshot.data().items;
+        if (!Array.isArray(remoteItems)) return;
+
+        const normalizedRemote = remoteItems.map(normalizeItem);
+        const remoteJson = JSON.stringify(normalizedRemote);
+        const localJson = JSON.stringify(data);
+
+        // Firestore may omit defaults or return properties in another order.
+        // Compare normalized records so an acknowledged copy of our own write
+        // does not cause an unnecessary full-page rerender.
+        if (remoteJson !== localJson && !snapshot.metadata.hasPendingWrites) {
+          pendingCloudItems = normalizedRemote;
+          applyPendingCloudItems();
+        }
+      },
+      error => {
+        setCloudStatus("Cloud sync error", error.message, "Not syncing");
+      }
+    );
+  } catch (error) {
+    cloudReady = false;
+    setCloudStatus("Could not connect to cloud", error.message, "Not syncing");
+  }
+}
+
+/** Debounce local edits before writing the latest complete checklist to Firestore. */
+function queueCloudSave() {
+  if (PREVIEW_MODE || !cloudUser || !cloudReady || applyingCloud) return;
+
+  clearTimeout(cloudWriteTimer);
+  setCloudStatus(
+    "Cloud sync is on",
+    "Saving your latest changes…",
+    "Syncing…"
+  );
+
+  cloudWriteTimer = setTimeout(async () => {
+    cloudWriteTimer = null;
+
+    try {
+      cloudWriteInFlight = true;
+
+      await setDoc(cloudDocument(), {
+        items: data,
+        updatedAt: serverTimestamp(),
+        schemaVersion: 1
+      });
+
+      // A successful local write supersedes any older remote snapshot that
+      // was deferred while the user was editing this device's checklist.
+      pendingCloudItems = null;
+
+      setCloudStatus(
+        "Cloud sync is on",
+        "Your changes are saved and available on your other devices.",
+        "Synced"
+      );
+    } catch (error) {
+      setCloudStatus(
+        "Cloud save failed",
+        error.message,
+        "Not synced — export a backup"
+      );
+    } finally {
+      cloudWriteInFlight = false;
+      applyPendingCloudItems();
+    }
+  }, 450);
+}
+
+// -----------------------------------------------------------------------------
+// Local persistence, notifications, and status styling
+// -----------------------------------------------------------------------------
+
+/** Save the current list locally and schedule a cloud write when signed in. */
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    queueCloudSave();
+  } catch (error) {
+    notify("Could not save in this browser. Export a backup to protect your changes.");
+  }
+}
+
+/** Display a temporary confirmation message at the bottom of the page. */
+function notify(message) {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.classList.remove("hidden");
+
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.add("hidden"), 2400);
+}
+
+/** Persist the currently selected grouping mode and collapsed group keys. */
+function saveCurrentGroupPreferences() {
+  persistGroupPreferences(STORAGE_KEY, groupByMode, collapsedGroups);
+}
+
+/** Map each status to the color family used by its status dropdown. */
+function statusClass(status) {
+  if ([
+    "Have it / bringing",
+    "Roommate has it / provided",
+    "Done / arranged",
+    "Packed",
+    "Not bringing"
+  ].includes(status)) {
+    return "owned";
+  }
+
+  if (status === "Need to buy") return "buy";
+
+  if ([
+    "Need to prepare",
+    "Need to decide",
+    "In progress"
+  ].includes(status)) {
+    return "ready";
+  }
+
+  return "check";
+}
+
+// -----------------------------------------------------------------------------
+// Dashboard and checklist rendering
+// -----------------------------------------------------------------------------
+
+/** Populate status filters and restore the user's saved grouping preferences. */
+function setup() {
+  $("istat").innerHTML = STATUSES
+    .map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`)
+    .join("");
+
+  $("statusFilter").innerHTML =
+    '<option value="">All statuses</option>' +
+    STATUSES.map(status =>
+      `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`
+    ).join("");
+
+  $("groupBy").value = groupByMode;
+}
+
+/** Refresh the summary counters, progress bar, and live cost totals. */
+function refreshProgress() {
+  const totalCount = data.length;
+  const haveCount = data.filter(item => item.status === "Have it / bringing").length;
+  const buyCount = data.filter(item => item.status === "Need to buy").length;
+
+  const confirmCount = data.filter(item => [
+    "Confirm with roommate",
+    "Need to check apartment",
+    "Need to check",
+    "Need to confirm"
+  ].includes(item.status)).length;
+
+  const decisionCount = data.filter(item => [
+    "Need to decide",
+    "Need to prepare"
+  ].includes(item.status)).length;
+
+  const resolvedCount = data.filter(item => isResolvedStatus(item.status)).length;
+
+  $("total").textContent = totalCount;
+  $("have").textContent = haveCount;
+  $("buy").textContent = buyCount;
+  $("confirm").textContent = confirmCount;
+  $("decide").textContent = decisionCount;
+  $("resolved").textContent = resolvedCount;
+
+  updateCostSummary(data, $);
+
+  const percentage = totalCount
+    ? Math.round(resolvedCount / totalCount * 100)
+    : 0;
+
+  $("pct").textContent = `${percentage}%`;
+  $("fill").style.width = `${percentage}%`;
+  $("done").textContent =
+    `Resolved: ${resolvedCount} of ${totalCount} items (bringing, provided, arranged or intentionally not bringing)`;
+}
+
+/** Return the HTML for one checklist row. */
+function renderItem(item, canReorder, firstInCategory, lastInCategory) {
+  const reorderTools = canReorder
+    ? `
+      <div class="reorder-tools">
+        <button
+          type="button"
+          class="drag-handle"
+          title="Drag this item up or down within its category."
+          aria-label="Drag ${escapeHtml(item.name)} to reorder"
+        ><span aria-hidden="true">⠿</span></button>
+        <div class="move-buttons" role="group" aria-label="Move ${escapeHtml(item.name)} within its category">
+          <button
+            type="button"
+            class="mini"
+            data-move-item="${escapeHtml(item.id)}"
+            data-move-direction="up"
+            aria-label="Move ${escapeHtml(item.name)} up"
+            title="Move up within this category"
+            ${firstInCategory ? "disabled" : ""}
+          >↑</button>
+          <button
+            type="button"
+            class="mini"
+            data-move-item="${escapeHtml(item.id)}"
+            data-move-direction="down"
+            aria-label="Move ${escapeHtml(item.name)} down"
+            title="Move down within this category"
+            ${lastInCategory ? "disabled" : ""}
+          >↓</button>
+        </div>
+      </div>
+    `
+    : '<span class="drag-placeholder" aria-hidden="true"></span>';
+
+  const suggestionLabel = item.suggested
+    ? '<span class="suggest">Suggestion</span>'
+    : "";
+
+  const itemDetails = [
+    escapeHtml(item.priority),
+    item.qty ? `Qty: ${escapeHtml(item.qty)}` : ""
+  ].filter(Boolean).join(" · ");
+
+  const notes = item.notes ? `<br>${escapeHtml(item.notes)}` : "";
+  const costValue = item.cost !== "" && item.cost !== undefined
+    ? escapeHtml(item.cost)
+    : "";
+  const costHint = Number(item.cost) === 0
+    ? "No new purchase planned / task only"
+    : costValue
+      ? "Budget estimate · editable"
+      : "Estimate not set";
+
+  return `
+    <article class="item${canReorder ? " reorder-enabled" : ""}" data-item-id="${escapeHtml(item.id)}">
+      ${reorderTools}
+
+      <div>
+        <div class="name">${escapeHtml(item.name)}</div>
+        <div class="meta">
+          ${suggestionLabel}${itemDetails}${notes}
+        </div>
+      </div>
+
+      <select
+        class="${statusClass(item.status)}"
+        data-status="${escapeHtml(item.id)}"
+        aria-label="Status for ${escapeHtml(item.name)}"
+      >
+        ${STATUSES.map(status => `
+          <option value="${escapeHtml(status)}" ${status === item.status ? "selected" : ""}>
+            ${escapeHtml(status)}
+          </option>
+        `).join("")}
+      </select>
+
+      <div class="costcell">
+        <label for="cost-${escapeHtml(item.id)}">Estimated cost (CAD)</label>
+        <div class="costinput">
+          <span>$</span>
+          <input
+            id="cost-${escapeHtml(item.id)}"
+            type="number"
+            min="0"
+            step="10"
+            inputmode="decimal"
+            placeholder="Not set"
+            value="${costValue}"
+            data-cost="${escapeHtml(item.id)}"
+            aria-label="Estimated cost in Canadian dollars for ${escapeHtml(item.name)}"
+          >
+        </div>
+        <div class="costhint">${costHint}</div>
+      </div>
+
+      <div class="actions2">
+        <button
+          class="mini"
+          type="button"
+          data-edit="${escapeHtml(item.id)}"
+          aria-label="Edit ${escapeHtml(item.name)}"
+        >Edit</button>
+        <button
+          class="mini"
+          type="button"
+          data-remove="${escapeHtml(item.id)}"
+          aria-label="Delete ${escapeHtml(item.name)}"
+          title="Delete this item from your checklist."
+        >×</button>
+      </div>
+    </article>
+  `;
+}
+
+/** Rebuild the filtered, sorted, grouped checklist from the current item data. */
+function render() {
+  const categories = [...new Set(data.map(item => item.cat))]
+    .sort((first, second) => first.localeCompare(second));
+
+  const previousCategory = $("category").value;
+  const previousEditorCategory = $("icat").value;
+
+  $("category").innerHTML =
+    '<option value="">All categories</option>' +
+    categories.map(category =>
+      `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`
+    ).join("");
+
+  if (categories.includes(previousCategory)) {
+    $("category").value = previousCategory;
+  }
+
+  $("icat").innerHTML = categories.map(category =>
+    `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`
+  ).join("");
+
+  if (categories.includes(previousEditorCategory)) {
+    $("icat").value = previousEditorCategory;
+  }
+
+  const query = $("search").value.trim().toLocaleLowerCase();
+  const categoryFilter = $("category").value;
+  const statusFilter = $("statusFilter").value;
+  const sortMode = $("sort").value;
+  const selectedGroupMode = $("groupBy").value || "category";
+
+  groupByMode = selectedGroupMode;
+
+  const visibleItems = data.filter(item => {
+    const matchesStatus = !statusFilter || item.status === statusFilter;
+    const matchesCategory = !categoryFilter || item.cat === categoryFilter;
+    const matchesSuggestions = showSuggestions || !item.suggested;
+    const searchableText = [
+      item.name,
+      item.notes,
+      item.cat,
+      item.status,
+      item.priority
+    ].join(" ").toLocaleLowerCase();
+    const matchesQuery = !query || searchableText.includes(query);
+
+    return matchesStatus && matchesCategory && matchesSuggestions && matchesQuery;
+  });
+
+  const priorityRank = {
+    Essential: 0,
+    Useful: 1,
+    Personal: 2,
+    Optional: 3
+  };
+  const originalOrder = new Map(data.map((item, index) => [item.id, index]));
+
+  visibleItems.sort((first, second) => {
+    if (sortMode === "name") {
+      return first.name.localeCompare(second.name);
+    }
+
+    if (sortMode === "priority") {
+      return (priorityRank[first.priority] ?? 9) -
+        (priorityRank[second.priority] ?? 9);
+    }
+
+    if (sortMode === "status") {
+      return STATUSES.indexOf(first.status) - STATUSES.indexOf(second.status);
+    }
+
+    return first.cat.localeCompare(second.cat) ||
+      originalOrder.get(first.id) - originalOrder.get(second.id);
+  });
+
+  const groups = new Map();
+
+  visibleItems.forEach(item => {
+    const label = getGroupLabel(item, selectedGroupMode);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(item);
+  });
+
+  const orderedGroups = [...groups.entries()]
+    .sort(([first], [second]) =>
+      compareGroupLabels(first, second, selectedGroupMode)
+    );
+
+  visibleGroupKeys = orderedGroups.map(([label]) =>
+    JSON.stringify([selectedGroupMode, label])
+  );
+
+  $("list").innerHTML = orderedGroups.length
+    ? orderedGroups.map(([label, items], groupIndex) => {
+        const groupKey = JSON.stringify([selectedGroupMode, label]);
+        const collapsed = collapsedGroups.has(groupKey);
+        const itemsId = `group-items-${groupIndex}`;
+
+        const itemHtml = items.map(item => {
+          const categoryItems = data.filter(entry => entry.cat === item.cat);
+          const firstInCategory = categoryItems[0]?.id === item.id;
+          const lastInCategory =
+            categoryItems[categoryItems.length - 1]?.id === item.id;
+          const canReorder =
+            selectedGroupMode === "category" && sortMode === "category";
+
+          return renderItem(
+            item,
+            canReorder,
+            firstInCategory,
+            lastInCategory
+          );
+        }).join("");
+
+        return `
+          <section class="group" data-group-key="${escapeHtml(groupKey)}">
+            <div class="grouphead">
+              <h2>
+                <button
+                  type="button"
+                  class="group-toggle"
+                  data-toggle-group="${escapeHtml(groupKey)}"
+                  aria-expanded="${!collapsed}"
+                  aria-controls="${itemsId}"
+                >
+                  <span class="group-chevron" aria-hidden="true">${collapsed ? "▸" : "▾"}</span>
+                  ${escapeHtml(label)}
+                </button>
+              </h2>
+              <span>${items.length} item${items.length === 1 ? "" : "s"}</span>
+            </div>
+            <div class="group-items" id="${itemsId}"${collapsed ? " hidden" : ""}>
+              ${itemHtml}
+            </div>
+          </section>
+        `;
+      }).join("")
+    : '<div class="empty">No items match these filters.</div>';
+
+  // Rebind controls because the list HTML above replaces the previous rows.
+  document.querySelectorAll("[data-toggle-group]").forEach(button => {
+    button.onclick = () => {
+      const groupKey = button.dataset.toggleGroup;
+
+      if (collapsedGroups.has(groupKey)) {
+        collapsedGroups.delete(groupKey);
+      } else {
+        collapsedGroups.add(groupKey);
+      }
+
+      saveCurrentGroupPreferences();
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-edit]").forEach(button => {
+    button.onclick = () => editItem(button.dataset.edit);
+  });
+
+  document.querySelectorAll("[data-remove]").forEach(button => {
+    button.onclick = () => removeItem(button.dataset.remove);
+  });
+
+  document.querySelectorAll("[data-status]").forEach(select => {
+    select.onchange = () => {
+      const item = data.find(entry => entry.id === select.dataset.status);
+      if (!item) return;
+
+      item.status = select.value;
+      select.className = statusClass(item.status);
+      save();
+
+      if (groupByMode === "status" || groupByMode === "completion") {
+        const itemId = item.id;
+        const newGroupKey = JSON.stringify([
+          groupByMode,
+          getGroupLabel(item, groupByMode)
+        ]);
+
+        collapsedGroups.delete(newGroupKey);
+        render();
+
+        // Restore keyboard focus after the item moves to a different group.
+        const nextSelect = [...document.querySelectorAll("[data-status]")]
+          .find(element => element.dataset.status === itemId);
+
+        if (nextSelect) nextSelect.focus({ preventScroll: true });
+      } else {
+        refreshProgress();
+      }
+    };
+  });
+
+  // These modules attach handlers only after the latest item rows exist.
+  dragController.attachDragHandlers();
+
+  attachCostInputs({
+    getItems: () => data,
+    save,
+    render,
+    getGroupByMode: () => groupByMode,
+    refreshSummary: () => updateCostSummary(data, $)
+  });
+
+  refreshProgress();
+}
+
+// The controller is created once; each render reattaches it to the new rows.
+const dragController = createDragController({
+  getItems: () => data,
+  save,
+  render,
+  notify
+});
+
+// -----------------------------------------------------------------------------
+// Add, edit, and remove checklist items
+// -----------------------------------------------------------------------------
+
+/** Open the editor with blank fields and the default status/priority. */
+function addItem() {
+  editingItemId = null;
+  $("form").reset();
+  $("formtitle").textContent = "Add item";
+  $("iid").value = "";
+  $("istat").value = "Need to check";
+  $("iprio").value = "Useful";
+  $("icat").selectedIndex = 0;
+  $("del").classList.add("hidden");
+  $("dlg").showModal();
+}
+
+/** Populate the editor with an existing item while preserving its estimated cost. */
+function editItem(itemId) {
+  const item = data.find(entry => entry.id === itemId);
+  if (!item) return;
+
+  editingItemId = itemId;
+  $("formtitle").textContent = "Edit item";
+  $("iid").value = itemId;
+  $("iname").value = item.name;
+  $("icat").value = item.cat;
+  $("istat").value = item.status;
+  $("iprio").value = item.priority;
+  $("iqty").value = item.qty;
+  $("inotes").value = item.notes;
+  $("isuggest").checked = item.suggested;
+  $("del").classList.remove("hidden");
+  $("dlg").showModal();
+}
+
+/** Remove an item only after the user confirms the action. */
+function removeItem(itemId) {
+  const item = data.find(entry => entry.id === itemId);
+  if (!item || !confirm(`Delete “${item.name}”?`)) return;
+
+  data = data.filter(entry => entry.id !== itemId);
+  save();
+  render();
+  notify("Item deleted");
+}
+
+// -----------------------------------------------------------------------------
+// Page event handlers
+// -----------------------------------------------------------------------------
+
+/** Add or update the item currently being edited. */
+$("form").onsubmit = event => {
+  event.preventDefault();
+
+  const name = $("iname").value.trim();
+  const category = $("icat").value.trim();
+
+  if (!name || !category) return;
+
+  const previousItem = editingItemId
+    ? data.find(item => item.id === editingItemId)
+    : null;
+
+  const item = {
+    id: editingItemId || `custom-${Date.now()}`,
+    name,
+    cat: category,
+    status: $("istat").value,
+    priority: $("iprio").value,
+    qty: $("iqty").value.trim(),
+    cost: previousItem ? previousItem.cost : "",
+    notes: $("inotes").value.trim(),
+    suggested: $("isuggest").checked
+  };
+
+  if (editingItemId) {
+    const index = data.findIndex(entry => entry.id === editingItemId);
+    if (index >= 0) data[index] = item;
+  } else {
+    data.push(item);
+  }
+
+  save();
+  $("dlg").close();
+  render();
+  notify("Saved");
+};
+
+/** Create a custom category without adding a duplicate name. */
+$("addCategory").onclick = () => {
+  const enteredName = prompt("Enter a name for the new category:");
+  if (!enteredName) return;
+
+  const category = enteredName.trim();
+  if (!category) return;
+
+  const existingOption = [...$("icat").options].find(option =>
+    option.value.toLocaleLowerCase() === category.toLocaleLowerCase()
+  );
+
+  if (existingOption) {
+    $("icat").value = existingOption.value;
+    return;
+  }
+
+  const option = document.createElement("option");
+  option.value = category;
+  option.textContent = category;
+  $("icat").append(option);
+  $("icat").value = category;
+};
+
+/** Keep all the checklist filters and view controls connected to render(). */
+$("del").onclick = () => {
+  if (!editingItemId) return;
+  $("dlg").close();
+  removeItem(editingItemId);
+};
+
+$("add").onclick = addItem;
+$("cancel").onclick = () => $("dlg").close();
+$("search").oninput = render;
+$("category").onchange = render;
+$("statusFilter").onchange = render;
+$("sort").onchange = render;
+
+$("groupBy").onchange = () => {
+  groupByMode = $("groupBy").value;
+  saveCurrentGroupPreferences();
+  render();
+};
+
+$("collapseAll").onclick = () => {
+  visibleGroupKeys.forEach(groupKey => collapsedGroups.add(groupKey));
+  saveCurrentGroupPreferences();
+  render();
+};
+
+$("expandAll").onclick = () => {
+  visibleGroupKeys.forEach(groupKey => collapsedGroups.delete(groupKey));
+  saveCurrentGroupPreferences();
+  render();
+};
+
+$("suggestions").onclick = () => {
+  showSuggestions = !showSuggestions;
+  $("suggestions").textContent = showSuggestions
+    ? "Hide suggestions"
+    : "Show suggestions";
+  $("suggestions").title = showSuggestions
+    ? "Hide items marked as assistant suggestions."
+    : "Show items marked as assistant suggestions.";
+  render();
+};
+
+/** Export a portable JSON backup of all checklist items. */
+$("export").onclick = () => {
+  const backup = {
+    format: "apartment-move-checklist",
+    version: 4,
+    exportedAt: new Date().toISOString(),
+    items: data
+  };
+
+  const blob = new Blob([JSON.stringify(backup, null, 2)], {
+    type: "application/json"
+  });
+
+  const downloadLink = document.createElement("a");
+  const objectUrl = URL.createObjectURL(blob);
+
+  downloadLink.href = objectUrl;
+  downloadLink.download = "apartment-moving-checklist-backup.json";
+  downloadLink.click();
+
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  notify("Backup exported");
+};
+
+/** Import and validate a JSON backup before replacing the current checklist. */
+$("import").onclick = () => $("file").click();
+
+$("file").onchange = async event => {
+  try {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const backup = JSON.parse(await file.text());
+    const importedItems = Array.isArray(backup) ? backup : backup.items;
+
+    if (
+      !Array.isArray(importedItems) ||
+      !importedItems.every(item => item && typeof item.name === "string")
+    ) {
+      throw new Error("Invalid checklist backup");
+    }
+
+    const confirmed = confirm(
+      `Replace your current ${data.length}-item checklist with the ${importedItems.length}-item backup?`
+    );
+
+    if (!confirmed) return;
+
+    data = importedItems.map(normalizeItem);
+    save();
+    render();
+    notify("Backup imported");
+  } catch (error) {
+    alert("That backup file could not be read. Your current checklist was not changed.");
+  } finally {
+    event.target.value = "";
+  }
+};
+
+$("print").onclick = () => window.print();
+
+// -----------------------------------------------------------------------------
+// Account controls and application startup
+// -----------------------------------------------------------------------------
+
+$("authForm").onsubmit = async event => {
+  event.preventDefault();
+
+  try {
+    await signInWithEmailAndPassword(
+      auth,
+      $("authEmail").value.trim(),
+      $("authPassword").value
+    );
+    $("authPassword").value = "";
+  } catch (error) {
+    setCloudStatus("Sign-in failed", error.message, "Not signed in");
+  }
+};
+
+$("createAccountBtn").onclick = async () => {
+  try {
+    await createUserWithEmailAndPassword(
+      auth,
+      $("authEmail").value.trim(),
+      $("authPassword").value
+    );
+    $("authPassword").value = "";
+  } catch (error) {
+    setCloudStatus("Account creation failed", error.message, "Not signed in");
+  }
+};
+
+$("signOutBtn").onclick = async () => {
+  if (cloudUnsubscribe) {
+    cloudUnsubscribe();
+    cloudUnsubscribe = null;
+  }
+
+  cloudReady = false;
+  cloudUser = null;
+  await signOut(auth);
+
+  setAuthControls(false);
+  setCloudStatus(
+    "Signed out",
+    "This browser will keep its local copy. Sign in again to synchronize.",
+    "Local only"
+  );
+};
+
+// Load local data, save any starter-list additions, and draw the first view.
+setup();
+save();
+render();
+setAuthControls(false);
+
+if (PREVIEW_MODE) {
+  $("authForm").classList.add("hidden");
+  setCloudStatus(
+    "Preview sandbox · local only",
+    "This copy is isolated from your live checklist. Changes stay in this browser and are not sent to Firebase. Export a backup if you want to keep your test changes.",
+    "Sandbox · not syncing"
+  );
+} else {
+  // Apply deferred cloud changes after the user leaves an interactive control.
+  document.addEventListener("focusout", event => {
+    if (event.target && event.target.matches("input, select, textarea, button")) {
+      setTimeout(applyPendingCloudItems, 0);
+    }
+  });
+
+  onAuthStateChanged(auth, user => {
+    if (user) {
+      connectCloud(user);
+      return;
+    }
+
+    cloudUser = null;
+    cloudReady = false;
+    setAuthControls(false);
+
+    if (!$("cloudHeading").textContent.startsWith("Signed out")) {
+      setCloudStatus(
+        "Cloud sync not connected",
+        "Sign in to sync this checklist between your devices. On first setup, use the device with your most up-to-date checklist.",
+        "Local changes are saved in this browser."
+      );
+    }
+  });
+}
