@@ -90,9 +90,7 @@ h1 {
 .sub.site-sub {
   color:rgba(241,247,255,.92);
 }
-.sub.site-sub {
-  color:rgba(241,247,255,.92);
-}
+
 .actions {
   display:flex;
   flex-wrap:wrap;
@@ -190,11 +188,7 @@ h1 {
   justify-content:space-between;
   gap:12px
 }
-.progress-heading {
-  display:flex;
-  justify-content:space-between;
-  gap:12px
-}
+
 .bar {
   height:8px;
   background:#e7ebef;
