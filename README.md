@@ -75,7 +75,9 @@ Shared checklist writes use Firestore transactions. Concurrent changes to differ
 items or different fields on the same item are merged. When both people change the
 same field, the transaction that commits last wins. Reordering is preserved when
 only one person reorders during the same edit window; simultaneous reorders use the
-local transaction's order.
+local transaction's order. Invitation links are generated with a cryptographically
+random token and are single-use. The app sets a seven-day expiry; Firestore rules
+also check that the invitation is still active when it is accepted.
 
 ### Firebase Console setup (required once)
 
