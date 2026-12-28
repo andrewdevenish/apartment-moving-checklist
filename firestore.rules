@@ -1,0 +1,176 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function workspacePath(workspaceId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId);
+    }
+
+    function memberPath(workspaceId, userId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(userId);
+    }
+
+    function invitePath(workspaceId, inviteId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId);
+    }
+
+    function isMember(workspaceId) {
+      return signedIn() && exists(memberPath(workspaceId, request.auth.uid));
+    }
+
+    function isMemberAfter(workspaceId) {
+      return signedIn() && existsAfter(memberPath(workspaceId, request.auth.uid));
+    }
+
+    function isOwner(workspaceId) {
+      return isMember(workspaceId) &&
+        get(memberPath(workspaceId, request.auth.uid)).data.role == 'owner';
+    }
+
+    // Preserve the existing private per-account checklist permissions.
+    match /users/{userId}/checklist/{documentId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+
+    // Private index: each account can list only the workspaces it has joined.
+    match /users/{userId}/workspaces/{workspaceId} {
+      allow get, list: if signedIn() && request.auth.uid == userId;
+
+      allow create: if signedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.workspaceId == workspaceId &&
+        existsAfter(memberPath(workspaceId, userId)) &&
+        getAfter(memberPath(workspaceId, userId)).data.role == request.resource.data.role;
+
+      allow update: if signedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.workspaceId == workspaceId &&
+        exists(memberPath(workspaceId, userId));
+
+      allow delete: if signedIn() &&
+        (request.auth.uid == userId || isOwner(workspaceId));
+    }
+
+    match /workspaces/{workspaceId} {
+      allow create: if signedIn() &&
+        request.resource.data.keys().hasOnly([
+          'ownerId', 'name', 'createdAt', 'updatedAt', 'schemaVersion', 'activeInviteId'
+        ]) &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.name is string &&
+        request.resource.data.name.size() > 0 &&
+        request.resource.data.name.size() <= 80 &&
+        request.resource.data.schemaVersion == 1 &&
+        request.resource.data.activeInviteId == null;
+
+      allow get: if isMember(workspaceId);
+      allow list: if false;
+
+      allow update: if isOwner(workspaceId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'activeInviteId', 'updatedAt'
+        ]) &&
+        (request.resource.data.activeInviteId == null ||
+          request.resource.data.activeInviteId is string);
+
+      allow delete: if false;
+
+      match /members/{memberId} {
+        allow get, list: if isMember(workspaceId);
+
+        // Owner creation is atomic with workspace creation. Other members can
+        // only join using an active, unused invitation token.
+        allow create: if signedIn() &&
+          request.auth.uid == memberId &&
+          (
+            (
+              request.resource.data.role == 'owner' &&
+              request.resource.data.keys().hasOnly([
+                'role', 'email', 'displayName', 'joinedAt'
+              ]) &&
+              getAfter(workspacePath(workspaceId)).data.ownerId == request.auth.uid
+            ) ||
+            (
+              request.resource.data.role == 'editor' &&
+              request.resource.data.inviteId is string &&
+              exists(invitePath(workspaceId, request.resource.data.inviteId)) &&
+              get(invitePath(workspaceId, request.resource.data.inviteId)).data.workspaceId == workspaceId &&
+              get(invitePath(workspaceId, request.resource.data.inviteId)).data.revoked == false &&
+              get(invitePath(workspaceId, request.resource.data.inviteId)).data.expiresAt > request.time &&
+              get(invitePath(workspaceId, request.resource.data.inviteId)).data.acceptedBy == null &&
+              getAfter(invitePath(workspaceId, request.resource.data.inviteId)).data.acceptedBy == request.auth.uid &&
+              request.resource.data.keys().hasOnly([
+                'role', 'email', 'displayName', 'joinedAt', 'inviteId'
+              ])
+            )
+          );
+
+        allow update: if isOwner(workspaceId) &&
+          memberId != request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']) &&
+          request.resource.data.role == 'editor';
+
+        allow delete: if
+          (isOwner(workspaceId) && memberId != request.auth.uid) ||
+          (signedIn() && request.auth.uid == memberId && resource.data.role == 'editor');
+      }
+
+      match /checklist/{documentId} {
+        // isMemberAfter permits a new workspace, its owner membership and the
+        // copied checklist to be committed together in one atomic batch.
+        allow read, write: if isMember(workspaceId) || isMemberAfter(workspaceId);
+      }
+
+      match /invites/{inviteId} {
+        // A signed-in user with the high-entropy invitation link can fetch the
+        // invitation. Listing links is restricted to the workspace owner.
+        allow get: if signedIn() && (
+          isOwner(workspaceId) ||
+          (
+            resource.data.revoked == false &&
+            resource.data.expiresAt > request.time
+          )
+        );
+        allow list: if isOwner(workspaceId);
+
+        allow create: if isOwner(workspaceId) &&
+          request.resource.data.keys().hasOnly([
+            'workspaceId', 'workspaceName', 'createdBy', 'createdAt',
+            'expiresAt', 'revoked', 'acceptedBy', 'acceptedAt'
+          ]) &&
+          request.resource.data.workspaceId == workspaceId &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.workspaceName is string &&
+          request.resource.data.revoked == false &&
+          request.resource.data.acceptedBy == null &&
+          request.resource.data.expiresAt > request.time &&
+          request.resource.data.expiresAt <= request.time + duration.value(7, 'd');
+
+        // The owner may revoke an invitation. A recipient consumes it once;
+        // creating membership must occur in the same transaction.
+        allow update: if
+          (
+            isOwner(workspaceId) &&
+            request.resource.data.revoked == true &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
+          ) ||
+          (
+            signedIn() &&
+            resource.data.revoked == false &&
+            resource.data.expiresAt > request.time &&
+            resource.data.acceptedBy == null &&
+            request.resource.data.acceptedBy == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'acceptedBy', 'acceptedAt'
+            ])
+          );
+
+        allow delete: if false;
+      }
+    }
+  }
+}
