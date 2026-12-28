@@ -97,20 +97,20 @@ h1 {
   gap:8px
 }
 
-/* Keep the primary add action within reach while the checklist is scrolled. */
-.actions #add {
+/* Keep the primary add action independent of the header's desktop/mobile layout. */
+.floating-add {
   position:fixed;
   top:max(14px, env(safe-area-inset-top));
   right:max(16px, calc((100vw - 1240px) / 2 + 18px));
-  z-index:1000;
+  z-index:10000;
   box-shadow:0 6px 20px rgba(0,0,0,.28);
   transition:transform .16s ease, box-shadow .16s ease
 }
-.actions #add:hover {
+.floating-add:hover {
   transform:translateY(-1px);
   box-shadow:0 9px 24px rgba(0,0,0,.34)
 }
-.actions #add:focus-visible {
+.floating-add:focus-visible {
   outline:3px solid #fff;
   outline-offset:3px
 }
@@ -775,7 +775,7 @@ dialog::backdrop {
   }
 }
 @media(max-width:650px) {
-  .actions #add {
+  .floating-add {
     top:max(12px, env(safe-area-inset-top));
     right:12px
   }
@@ -917,7 +917,7 @@ dialog::backdrop {
     max-width:none;
     padding:0
   }
-  .actions,.toolbar,.group-tools,.hint,.actions2,.footer,.item select,.reorder-tools,.drag-placeholder {
+  .actions,.floating-add,.toolbar,.group-tools,.hint,.actions2,.footer,.item select,.reorder-tools,.drag-placeholder {
     display:none!important
   }
   .stats {
