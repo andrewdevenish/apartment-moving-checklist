@@ -13,6 +13,8 @@
   <link rel="icon" type="image/webp" href="./assets/moving-logo.webp">
 </head>
 <body>
+  <!-- Fixed action is a direct body child to avoid layout/stacking interference. -->
+  <button class="btn primary floating-add" id="add" type="button">＋ Add item</button>
   <div class="wrap">
     <header class="site-header">
       <div class="brand-lockup">
@@ -218,7 +220,6 @@
   </div>
 
   <!-- Kept outside the header so desktop flex layout cannot affect fixed positioning. -->
-  <button class="btn primary floating-add" id="add" type="button">＋ Add item</button>
 
   <!-- Item editor dialog. The item list itself remains outside the dialog. -->
   <dialog id="dlg">
