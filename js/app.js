@@ -48,6 +48,11 @@ import {
 } from "./costs.js";
 
 import { createDragController } from "./drag.js";
+import {
+  mergeChecklist,
+  createInviteId,
+  createInviteUrl
+} from "./workspaces.js";
 
 // -----------------------------------------------------------------------------
 // Shared application state and small DOM helpers
@@ -74,20 +79,58 @@ const collapsedGroups = savedGroupPreferences.collapsedGroups;
 let visibleGroupKeys = [];
 
 // -----------------------------------------------------------------------------
-// Firebase cloud synchronization
-// -----------------------------------------------------------------------------
-
-let cloudUser = null;
+// Firebase cloud synchronilet cloudUser = null;
 let cloudUnsubscribe = null;
 let cloudReady = false;
 let cloudWriteTimer = null;
+let cloudWritePromise = Promise.resolve();
 let applyingCloud = false;
 let pendingCloudItems = null;
+let cloudBaseItems = [];
 let cloudWriteInFlight = false;
 
-/** Return the one Firestore document belonging to the signed-in user. */
-function cloudDocument() {
-  return doc(db, "users", cloudUser.uid, "checklist", "current");
+const PERSONAL_WORKSPACE = { id: null, name: "My personal planner", role: "owner" };
+let activeWorkspace = PERSONAL_WORKSPACE;
+let workspaceOptions = [];
+let currentInviteId = null;
+let currentInviteUrl = "";
+const inviteParams = new URLSearchParams(location.search);
+let pendingInvitation = inviteParams.has("join") && inviteParams.has("invite")
+  ? { workspaceId: inviteParams.get("join"), inviteId: inviteParams.get("invite") }
+  : null;
+
+/** The selected personal checklist or shared workspace checklist document. */
+function cloudDocument(workspace = activeWorkspace) {
+  return workspace.id
+    ? doc(db, "workspaces", workspace.id, "checklist", "current")
+    : doc(db, "users", cloudUser.uid, "checklist", "current");
+}
+
+function workspaceMemberDocument(workspaceId, userId) {
+  return doc(db, "workspaces", workspaceId, "members", userId);
+}
+
+function workspaceDirectoryDocument(workspaceId, userId = cloudUser.uid) {
+  return doc(db, "users", userId, "workspaces", workspaceId);
+}
+
+function workspaceCacheKey(userId, workspaceId = null) {
+  return "apartmentMove.cache." + userId + "." + (workspaceId || "personal");
+}
+
+function activeWorkspaceKey(userId) {
+  return "apartmentMove.activeWorkspace." + userId;
+}
+
+/** Keep the legacy local key working while caching each account/workspace separately. */
+function persistChecklistLocally() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  if (cloudUser) {
+    localStorage.setItem(
+      workspaceCacheKey(cloudUser.uid, activeWorkspace.id),
+      JSON.stringify(data)
+    );
+  }
 }
 
 /** Update the account panel with a heading, explanation, and short state label. */
@@ -97,7 +140,7 @@ function setCloudStatus(heading, message, state) {
   $("syncState").textContent = state;
 }
 
-/** Show the correct sign-in or sign-out controls for the current account state. */
+/** Show the correct sign-in, workspace, and sign-out controls. */
 function setAuthControls(signedIn) {
   $("authEmail").classList.toggle("hidden", signedIn);
   $("authPassword").classList.toggle("hidden", signedIn);
@@ -105,47 +148,239 @@ function setAuthControls(signedIn) {
   $("createAccountBtn").classList.toggle("hidden", signedIn);
   $("googleSignInBtn").classList.toggle("hidden", signedIn);
   $("signOutBtn").classList.toggle("hidden", !signedIn);
+  $("workspaceControls").classList.toggle("hidden", !signedIn || PREVIEW_MODE);
 }
 
-/**
- * Apply a remote checklist only when the user is not interacting with a field.
- *
- * Replacing the list while an input is focused can interrupt typing or change
- * the selection. In that case the latest remote version is held until focus
- * leaves the controls and any pending local write has completed.
- */
+/** Rebuild the planner selector from the account's private and shared spaces. */
+function refreshWorkspaceControls() {
+  if (!cloudUser || PREVIEW_MODE) return;
+
+  const options = [PERSONAL_WORKSPACE, ...workspaceOptions];
+  $("workspaceSelect").innerHTML = options.map(workspace =>
+    '<option value="' + (workspace.id || "personal") + '">' +
+      escapeHtml(workspace.name) + '</option>'
+  ).join("");
+  $("workspaceSelect").value = activeWorkspace.id || "personal";
+
+  $("createWorkspaceBtn").classList.toggle("hidden", Boolean(activeWorkspace.id));
+  const canManageInvites = Boolean(activeWorkspace.id && activeWorkspace.role === "owner");
+  $("inviteManagement").classList.toggle("hidden", !canManageInvites);
+
+  if (activeWorkspace.id && activeWorkspace.role !== "owner") {
+    $("workspaceRoleNote").textContent =
+      "You are a member of this shared planner. The owner manages invitations.";
+  } else if (!activeWorkspace.id) {
+    $("workspaceRoleNote").textContent =
+      "Your personal planner is private. Create a shared copy to work on one list together.";
+  } else {
+    $("workspaceRoleNote").textContent =
+      "You are the owner. Generate an invitation link to add your roommate.";
+  }
+}
+
+/** Apply a remote update only when the user is not editing a control. */
 function applyPendingCloudItems() {
   if (!pendingCloudItems || cloudWriteInFlight || cloudWriteTimer) return;
 
   const activeElement = document.activeElement;
-  const dialog = $("dlg");
   const isEditingControl = activeElement &&
     activeElement.matches("input, select, textarea, button");
 
-  if (isEditingControl || (dialog && dialog.open)) return;
+  if (isEditingControl || $("dlg").open) return;
 
   const nextItems = pendingCloudItems;
   pendingCloudItems = null;
+  cloudBaseItems = nextItems.map(normalizeItem);
 
   if (JSON.stringify(nextItems) === JSON.stringify(data)) return;
 
   applyingCloud = true;
-  data = nextItems;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  data = nextItems.map(normalizeItem);
+  persistChecklistLocally();
   render();
   applyingCloud = false;
 
   setCloudStatus(
-    "Cloud sync is on",
-    "A change from your other device has been received.",
+    "Cloud sync is on · " + activeWorkspace.name,
+    "A change from another signed-in device has been received.",
     "Up to date"
   );
 }
 
-/** Start listening to and synchronizing the signed-in user's checklist. */
+/** Attach a live listener to the selected planner document. */
+function listenToCloudDocument(reference, workspaceId, userId) {
+  if (cloudUnsubscribe) cloudUnsubscribe();
+
+  cloudUnsubscribe = onSnapshot(
+    reference,
+    snapshot => {
+      if (
+        !snapshot.exists() ||
+        !cloudUser ||
+        cloudUser.uid !== userId ||
+        activeWorkspace.id !== workspaceId
+      ) return;
+
+      const remoteItems = snapshot.data().items;
+      if (!Array.isArray(remoteItems)) return;
+
+      const normalizedRemote = remoteItems.map(normalizeItem);
+      if (
+        JSON.stringify(normalizedRemote) !== JSON.stringify(data) &&
+        !snapshot.metadata.hasPendingWrites
+      ) {
+        pendingCloudItems = normalizedRemote;
+        applyPendingCloudItems();
+      }
+    },
+    error => setCloudStatus("Cloud sync error", error.message, "Not syncing")
+  );
+}
+
+/** Load a planner document, optionally seeding a first-time personal checklist. */
+async function loadCloudDocument(workspace, seedIfMissing = false) {
+  const userId = cloudUser.uid;
+  const reference = cloudDocument(workspace);
+  const snapshot = await getDoc(reference);
+
+  if (!cloudUser || cloudUser.uid !== userId || activeWorkspace.id !== workspace.id) return;
+
+  if (!snapshot.exists()) {
+    if (!seedIfMissing) {
+      throw new Error("This shared planner has no checklist document. Ask its owner to check the workspace setup.");
+    }
+
+    // Preserve the established first-sign-in behaviour for personal accounts.
+    await setDoc(reference, {
+      items: data.map(normalizeItem),
+      updatedAt: serverTimestamp(),
+      schemaVersion: 1
+    });
+    cloudBaseItems = data.map(normalizeItem);
+  } else {
+    const remoteItems = snapshot.data().items;
+    if (!Array.isArray(remoteItems)) {
+      throw new Error("The saved planner data is not in the expected format.");
+    }
+
+    applyingCloud = true;
+    data = remoteItems.map(normalizeItem);
+    cloudBaseItems = data.map(normalizeItem);
+    persistChecklistLocally();
+    render();
+    applyingCloud = false;
+  }
+
+  cloudReady = true;
+  pendingCloudItems = null;
+  persistChecklistLocally();
+  listenToCloudDocument(reference, workspace.id, userId);
+
+  setCloudStatus(
+    "Cloud sync is on · " + workspace.name,
+    workspace.id
+      ? "This shared planner is synchronized for all members."
+      : "Your private checklist is synchronized across your signed-in devices.",
+    "Synced"
+  );
+}
+
+/** Refresh the shared planners indexed for the signed-in account. */
+async function loadWorkspaceDirectory() {
+  const snapshot = await getDocs(collection(db, "users", cloudUser.uid, "workspaces"));
+  workspaceOptions = snapshot.docs.map(entry => {
+    const value = entry.data();
+    return {
+      id: entry.id,
+      name: value.name || "Shared planner",
+      role: value.role || "editor"
+    };
+  });
+  refreshWorkspaceControls();
+}
+
+/** Remove invitation parameters after a successful join. */
+function clearInvitationFromUrl() {
+  const url = new URL(location.href);
+  url.searchParams.delete("join");
+  url.searchParams.delete("invite");
+  history.replaceState({}, "", url.pathname + url.search + url.hash);
+  pendingInvitation = null;
+}
+
+/** Accept a one-time invitation and create membership plus account index atomically. */
+async function acceptPendingInvitation(user) {
+  if (!pendingInvitation) return null;
+
+  const workspaceId = pendingInvitation.workspaceId;
+  const inviteId = pendingInvitation.inviteId;
+  const inviteReference = doc(db, "workspaces", workspaceId, "invites", inviteId);
+  const memberReference = workspaceMemberDocument(workspaceId, user.uid);
+  const directoryReference = workspaceDirectoryDocument(workspaceId, user.uid);
+
+  const joinedWorkspace = await runTransaction(db, async transaction => {
+    const invitationSnapshot = await transaction.get(inviteReference);
+    if (!invitationSnapshot.exists()) {
+      throw new Error("This invitation link does not exist. Ask the planner owner for a new one.");
+    }
+
+    const invitation = invitationSnapshot.data();
+    const expiresAt = invitation.expiresAt?.toMillis
+      ? invitation.expiresAt.toMillis()
+      : new Date(invitation.expiresAt).getTime();
+
+    if (invitation.workspaceId !== workspaceId) {
+      throw new Error("This invitation does not match the shared planner.");
+    }
+    if (invitation.acceptedBy === user.uid) {
+      return {
+        id: workspaceId,
+        name: invitation.workspaceName || "Shared planner",
+        role: "editor"
+      };
+    }
+    if (invitation.acceptedBy) {
+      throw new Error("This invitation has already been used. Ask the owner for a fresh link.");
+    }
+    if (invitation.revoked || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new Error("This invitation has expired or been revoked. Ask the owner for a fresh link.");
+    }
+
+    transaction.update(inviteReference, {
+      acceptedBy: user.uid,
+      acceptedAt: serverTimestamp()
+    });
+    transaction.set(memberReference, {
+      role: "editor",
+      email: user.email || "",
+      displayName: user.displayName || "",
+      joinedAt: serverTimestamp(),
+      inviteId
+    });
+    transaction.set(directoryReference, {
+      workspaceId,
+      name: invitation.workspaceName || "Shared planner",
+      role: "editor",
+      joinedAt: serverTimestamp()
+    });
+
+    return {
+      id: workspaceId,
+      name: invitation.workspaceName || "Shared planner",
+      role: "editor"
+    };
+  });
+
+  clearInvitationFromUrl();
+  notify("Joined the shared planner");
+  return joinedWorkspace;
+}
+
+/** Sign in, load the private list, then restore or accept a shared workspace. */
 async function connectCloud(user) {
   cloudUser = user;
   cloudReady = false;
+  activeWorkspace = PERSONAL_WORKSPACE;
 
   if (cloudUnsubscribe) {
     cloudUnsubscribe();
@@ -153,120 +388,354 @@ async function connectCloud(user) {
   }
 
   setAuthControls(true);
+  refreshWorkspaceControls();
   setCloudStatus(
     "Signed in · connecting…",
-    "Checking for your saved cloud checklist.",
+    pendingInvitation
+      ? "Opening your invitation to the shared planner."
+      : "Checking your private cloud checklist.",
     "Connecting…"
   );
 
-  const reference = cloudDocument();
-
   try {
-    const firstSnapshot = await getDoc(reference);
+    await loadCloudDocument(PERSONAL_WORKSPACE, true);
+    await loadWorkspaceDirectory();
 
-    if (!firstSnapshot.exists()) {
-      // The first signed-in device seeds the account. Use the device with the
-      // most up-to-date local checklist when setting up cloud sync for the first time.
-      await setDoc(reference, {
-        items: data,
-        updatedAt: serverTimestamp(),
-        schemaVersion: 1
-      });
-
-      cloudReady = true;
-      setCloudStatus(
-        "Cloud sync is on",
-        "This device initialized your cloud checklist. Open this same website and sign in on your other device.",
-        "Synced"
-      );
-    } else {
-      const remoteItems = firstSnapshot.data().items;
-
-      if (Array.isArray(remoteItems)) {
-        applyingCloud = true;
-        data = remoteItems.map(normalizeItem);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-        render();
-        applyingCloud = false;
+    if (pendingInvitation) {
+      try {
+        const joined = await acceptPendingInvitation(user);
+        await loadWorkspaceDirectory();
+        const matchingWorkspace = workspaceOptions.find(entry => entry.id === joined.id) || joined;
+        await switchWorkspace(matchingWorkspace, true);
+        return;
+      } catch (error) {
+        setCloudStatus("Could not join shared planner", error.message, "Invitation not accepted");
+        return;
       }
-
-      cloudReady = true;
-      setCloudStatus(
-        "Cloud sync is on",
-        "Your checklist is loaded from your account and will update across signed-in devices.",
-        "Synced"
-      );
     }
 
-    cloudUnsubscribe = onSnapshot(
-      reference,
-      snapshot => {
-        if (!snapshot.exists()) return;
-
-        const remoteItems = snapshot.data().items;
-        if (!Array.isArray(remoteItems)) return;
-
-        const normalizedRemote = remoteItems.map(normalizeItem);
-        const remoteJson = JSON.stringify(normalizedRemote);
-        const localJson = JSON.stringify(data);
-
-        // Firestore may omit defaults or return properties in another order.
-        // Compare normalized records so an acknowledged copy of our own write
-        // does not cause an unnecessary full-page rerender.
-        if (remoteJson !== localJson && !snapshot.metadata.hasPendingWrites) {
-          pendingCloudItems = normalizedRemote;
-          applyPendingCloudItems();
-        }
-      },
-      error => {
-        setCloudStatus("Cloud sync error", error.message, "Not syncing");
-      }
-    );
+    const savedWorkspaceId = localStorage.getItem(activeWorkspaceKey(user.uid));
+    const savedWorkspace = workspaceOptions.find(entry => entry.id === savedWorkspaceId);
+    if (savedWorkspace) {
+      await switchWorkspace(savedWorkspace, true);
+    } else {
+      refreshWorkspaceControls();
+      await refreshActiveInvite();
+    }
   } catch (error) {
     cloudReady = false;
     setCloudStatus("Could not connect to cloud", error.message, "Not syncing");
   }
 }
 
-/** Debounce local edits before writing the latest complete checklist to Firestore. */
+/** Save pending edits before changing the selected cloud document. */
+async function flushCloudSave() {
+  if (cloudWriteTimer) {
+    clearTimeout(cloudWriteTimer);
+    cloudWriteTimer = null;
+    cloudWritePromise = persistCloudSnapshot();
+  }
+  await cloudWritePromise;
+}
+
+/** Switch between the private planner and one of the user's shared planners. */
+async function switchWorkspace(workspace, skipFlush = false) {
+  if (!cloudUser) return;
+  if (!skipFlush && cloudReady) await flushCloudSave();
+
+  if (cloudUnsubscribe) {
+    cloudUnsubscribe();
+    cloudUnsubscribe = null;
+  }
+
+  activeWorkspace = workspace.id
+    ? { id: workspace.id, name: workspace.name, role: workspace.role }
+    : PERSONAL_WORKSPACE;
+  localStorage.setItem(activeWorkspaceKey(cloudUser.uid), activeWorkspace.id || "personal");
+
+  cloudReady = false;
+  pendingCloudItems = null;
+  cloudBaseItems = [];
+  refreshWorkspaceControls();
+
+  setCloudStatus("Switching planner…", "Loading " + activeWorkspace.name + ".", "Connecting…");
+
+  try {
+    await loadCloudDocument(activeWorkspace, false);
+    await refreshActiveInvite();
+  } catch (error) {
+    cloudReady = false;
+    setCloudStatus("Could not load planner", error.message, "Not syncing");
+  }
+}
+
+/** Create a shared copy; the existing private checklist is never moved. */
+async function createSharedWorkspace() {
+  if (!cloudUser || !cloudReady || activeWorkspace.id) return;
+
+  const enteredName = prompt("Name this shared planner:", "Household move");
+  if (enteredName === null) return;
+  const name = enteredName.trim();
+  if (!name) {
+    notify("Enter a planner name first");
+    return;
+  }
+
+  try {
+    await flushCloudSave();
+
+    const workspaceReference = doc(collection(db, "workspaces"));
+    const workspaceId = workspaceReference.id;
+    const memberReference = workspaceMemberDocument(workspaceId, cloudUser.uid);
+    const directoryReference = workspaceDirectoryDocument(workspaceId, cloudUser.uid);
+    const checklistReference = doc(db, "workspaces", workspaceId, "checklist", "current");
+    const batch = writeBatch(db);
+
+    batch.set(workspaceReference, {
+      ownerId: cloudUser.uid,
+      name,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      schemaVersion: 1,
+      activeInviteId: null
+    });
+    batch.set(memberReference, {
+      role: "owner",
+      email: cloudUser.email || "",
+      displayName: cloudUser.displayName || "",
+      joinedAt: serverTimestamp()
+    });
+    batch.set(directoryReference, {
+      workspaceId,
+      name,
+      role: "owner",
+      joinedAt: serverTimestamp()
+    });
+    batch.set(checklistReference, {
+      items: data.map(normalizeItem),
+      updatedAt: serverTimestamp(),
+      schemaVersion: 1
+    });
+
+    await batch.commit();
+    await loadWorkspaceDirectory();
+
+    const createdWorkspace = workspaceOptions.find(entry => entry.id === workspaceId) || {
+      id: workspaceId,
+      name,
+      role: "owner"
+    };
+    await switchWorkspace(createdWorkspace, true);
+    notify("Shared planner created. Your private planner is unchanged.");
+  } catch (error) {
+    setCloudStatus("Could not create shared planner", error.message, "Not created");
+  }
+}
+
+/** Load the current invitation state for the selected workspace owner. */
+async function refreshActiveInvite() {
+  currentInviteId = null;
+  currentInviteUrl = "";
+  $("inviteLinkRow").classList.add("hidden");
+  $("inviteMessage").textContent = "";
+
+  if (!cloudUser || !activeWorkspace.id || activeWorkspace.role !== "owner") return;
+
+  try {
+    const workspaceSnapshot = await getDoc(doc(db, "workspaces", activeWorkspace.id));
+    if (!workspaceSnapshot.exists()) return;
+
+    const inviteId = workspaceSnapshot.data().activeInviteId;
+    if (!inviteId) {
+      $("inviteMessage").textContent = "No active invitation link. Create one when ready.";
+      return;
+    }
+
+    const inviteReference = doc(db, "workspaces", activeWorkspace.id, "invites", inviteId);
+    const inviteSnapshot = await getDoc(inviteReference);
+    if (!inviteSnapshot.exists()) {
+      $("inviteMessage").textContent = "The previous invitation is unavailable. Create a new link.";
+      return;
+    }
+
+    const invitation = inviteSnapshot.data();
+    const expiresAt = invitation.expiresAt?.toMillis
+      ? invitation.expiresAt.toMillis()
+      : new Date(invitation.expiresAt).getTime();
+
+    currentInviteId = inviteId;
+    if (invitation.acceptedBy) {
+      $("inviteMessage").textContent = "This invitation has been accepted. Create a new link to invite someone else.";
+    } else if (invitation.revoked || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      $("inviteMessage").textContent = "This invitation is expired or revoked. Create a new link.";
+    } else {
+      currentInviteUrl = createInviteUrl(activeWorkspace.id, inviteId);
+      $("inviteLink").value = currentInviteUrl;
+      $("inviteLinkRow").classList.remove("hidden");
+      $("inviteMessage").textContent =
+        "Active until " + new Date(expiresAt).toLocaleString() +
+        ". It can be used once; anyone with the link can accept it before it expires.";
+    }
+
+    $("revokeInviteBtn").classList.toggle("hidden", !currentInviteUrl);
+  } catch (error) {
+    $("inviteMessage").textContent = "Could not load invitation status: " + error.message;
+  }
+}
+
+/** Create a single-use invitation link that expires after seven days. */
+async function createSharedInvite() {
+  if (!cloudUser || !activeWorkspace.id || activeWorkspace.role !== "owner") return;
+
+  try {
+    const workspaceReference = doc(db, "workspaces", activeWorkspace.id);
+    const workspaceSnapshot = await getDoc(workspaceReference);
+    if (!workspaceSnapshot.exists()) throw new Error("The shared planner no longer exists.");
+
+    const oldInviteId = workspaceSnapshot.data().activeInviteId;
+    const inviteId = createInviteId();
+    const inviteReference = doc(db, "workspaces", activeWorkspace.id, "invites", inviteId);
+    const batch = writeBatch(db);
+
+    if (oldInviteId) {
+      const oldInviteReference = doc(db, "workspaces", activeWorkspace.id, "invites", oldInviteId);
+      const oldInviteSnapshot = await getDoc(oldInviteReference);
+      if (
+        oldInviteSnapshot.exists() &&
+        !oldInviteSnapshot.data().acceptedBy &&
+        !oldInviteSnapshot.data().revoked
+      ) {
+        batch.update(oldInviteReference, { revoked: true });
+      }
+    }
+
+    batch.set(inviteReference, {
+      workspaceId: activeWorkspace.id,
+      workspaceName: activeWorkspace.name,
+      createdBy: cloudUser.uid,
+      createdAt: serverTimestamp(),
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      revoked: false,
+      acceptedBy: null,
+      acceptedAt: null
+    });
+    batch.update(workspaceReference, {
+      activeInviteId: inviteId,
+      updatedAt: serverTimestamp()
+    });
+
+    await batch.commit();
+    await refreshActiveInvite();
+    if (currentInviteUrl) {
+      try {
+        await navigator.clipboard.writeText(currentInviteUrl);
+        notify("Invitation link created and copied");
+      } catch {
+        $("inviteLink").focus();
+        $("inviteLink").select();
+        notify("Invitation created. Copy the link shown in the box.");
+      }
+    }
+  } catch (error) {
+    setCloudStatus("Could not create invitation", error.message, "Not created");
+  }
+}
+
+/** Revoke the current invitation immediately. */
+async function revokeSharedInvite() {
+  if (!cloudUser || !activeWorkspace.id || !currentInviteId) return;
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(
+      doc(db, "workspaces", activeWorkspace.id, "invites", currentInviteId),
+      { revoked: true }
+    );
+    batch.update(
+      doc(db, "workspaces", activeWorkspace.id),
+      { activeInviteId: null, updatedAt: serverTimestamp() }
+    );
+    await batch.commit();
+    await refreshActiveInvite();
+    notify("Invitation link revoked");
+  } catch (error) {
+    setCloudStatus("Could not revoke invitation", error.message, "Not changed");
+  }
+}
+
+/** Merge local edits with the newest cloud version in an atomic transaction. */
+async function persistCloudSnapshot() {
+  if (PREVIEW_MODE || !cloudUser || !cloudReady || applyingCloud || cloudWriteInFlight) return;
+
+  const userId = cloudUser.uid;
+  const workspaceId = activeWorkspace.id;
+  const reference = cloudDocument();
+  const localItems = data.map(normalizeItem);
+  const baseItems = cloudBaseItems.map(normalizeItem);
+
+  try {
+    cloudWriteInFlight = true;
+    const mergedItems = await runTransaction(db, async transaction => {
+      const snapshot = await transaction.get(reference);
+      const remoteItems = snapshot.exists() && Array.isArray(snapshot.data().items)
+        ? snapshot.data().items.map(normalizeItem)
+        : [];
+      const merged = mergeChecklist(baseItems, localItems, remoteItems);
+      transaction.set(reference, {
+        items: merged,
+        updatedAt: serverTimestamp(),
+        schemaVersion: 1
+      });
+      return merged;
+    });
+
+    if (!cloudUser || cloudUser.uid !== userId || activeWorkspace.id !== workspaceId) return;
+
+    if (JSON.stringify(mergedItems) !== JSON.stringify(data)) {
+      pendingCloudItems = mergedItems;
+      applyPendingCloudItems();
+    } else {
+      cloudBaseItems = mergedItems.map(normalizeItem);
+    }
+
+    setCloudStatus(
+      "Cloud sync is on · " + activeWorkspace.name,
+      "Your changes are saved. Edits to different items or fields are merged if both people save close together.",
+      "Synced"
+    );
+  } catch (error) {
+    setCloudStatus(
+      "Cloud save failed",
+      error.message + " Export a backup if the problem continues.",
+      "Not synced"
+    );
+  } finally {
+    cloudWriteInFlight = false;
+    applyPendingCloudItems();
+  }
+}
+
+/** Debounce edits, then save them using the conflict-aware transaction. */
 function queueCloudSave() {
   if (PREVIEW_MODE || !cloudUser || !cloudReady || applyingCloud) return;
 
   clearTimeout(cloudWriteTimer);
   setCloudStatus(
-    "Cloud sync is on",
+    "Cloud sync is on · " + activeWorkspace.name,
     "Saving your latest changes…",
     "Syncing…"
   );
 
-  cloudWriteTimer = setTimeout(async () => {
+  cloudWriteTimer = setTimeout(() => {
     cloudWriteTimer = null;
-
-    try {
-      cloudWriteInFlight = true;
-
-      await setDoc(cloudDocument(), {
-        items: data,
-        updatedAt: serverTimestamp(),
-        schemaVersion: 1
-      });
-
-      // A successful local write supersedes any older remote snapshot that
-      // was deferred while the user was editing this device's checklist.
-      pendingCloudItems = null;
-
-      setCloudStatus(
-        "Cloud sync is on",
-        "Your changes are saved and available on your other devices.",
-        "Synced"
-      );
-    } catch (error) {
-      setCloudStatus(
-        "Cloud save failed",
-        error.message,
-        "Not synced — export a backup"
-      );
-    } finally {
+    if (cloudWriteInFlight) {
+      queueCloudSave();
+      return;
+    }
+    cloudWritePromise = persistCloudSnapshot();
+  }, 450);
+}
+ {
       cloudWriteInFlight = false;
       applyPendingCloudItems();
     }
@@ -280,7 +749,7 @@ function queueCloudSave() {
 /** Save the current list locally and schedule a cloud write when signed in. */
 function save() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    persistChecklistLocally();
     queueCloudSave();
   } catch (error) {
     notify("Could not save in this browser. Export a backup to protect your changes.");
@@ -988,7 +1457,36 @@ $("createAccountBtn").onclick = async () => {
   }
 };
 
+$("createWorkspaceBtn").onclick = createSharedWorkspace;
+$("inviteActionBtn").onclick = createSharedInvite;
+$("copyInviteBtn").onclick = async () => {
+  if (!currentInviteUrl) return;
+  try {
+    await navigator.clipboard.writeText(currentInviteUrl);
+    notify("Invitation link copied");
+  } catch {
+    $("inviteLink").focus();
+    $("inviteLink").select();
+    notify("Select and copy the invitation link.");
+  }
+};
+$("revokeInviteBtn").onclick = revokeSharedInvite;
+$("workspaceSelect").onchange = async () => {
+  const selected = $("workspaceSelect").value;
+  const workspace = selected === "personal"
+    ? PERSONAL_WORKSPACE
+    : workspaceOptions.find(entry => entry.id === selected);
+  if (workspace) await switchWorkspace(workspace);
+};
+
 $("signOutBtn").onclick = async () => {
+  try {
+    await flushCloudSave();
+  } catch {
+    // Keep sign-out available if offline; the account/workspace cache remains.
+  }
+
+  const userId = cloudUser?.uid;
   if (cloudUnsubscribe) {
     cloudUnsubscribe();
     cloudUnsubscribe = null;
@@ -996,12 +1494,31 @@ $("signOutBtn").onclick = async () => {
 
   cloudReady = false;
   cloudUser = null;
-  await signOut(auth);
+  workspaceOptions = [];
+  activeWorkspace = PERSONAL_WORKSPACE;
+  pendingCloudItems = null;
+  currentInviteId = null;
+  currentInviteUrl = "";
 
+  if (userId) {
+    const personalCache = localStorage.getItem(workspaceCacheKey(userId, null));
+    if (personalCache) {
+      try {
+        data = JSON.parse(personalCache).map(normalizeItem);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        render();
+      } catch {
+        // Leave the current local copy intact if a cached record is invalid.
+      }
+    }
+  }
+
+  await signOut(auth);
   setAuthControls(false);
+  refreshWorkspaceControls();
   setCloudStatus(
     "Signed out",
-    "This browser will keep its local copy. Sign in again to synchronize.",
+    "This browser keeps a local copy. Sign in again to synchronize.",
     "Local only"
   );
 };
