@@ -670,11 +670,15 @@ function setCloudStatus(heading,message,state) {
   clearTimeout(cloudWriteTimer);
   setCloudStatus("Cloud sync is on","Saving your latest changes…","Syncing…");
   cloudWriteTimer=setTimeout(async()=> {
+    cloudWriteTimer=null;
     try {
       cloudWriteInFlight=true;
       await setDoc(cloudDoc(), {
         items:data,updatedAt:serverTimestamp(),schemaVersion:1
       });
+      // This successful local write supersedes any remote snapshot deferred
+      // while the user was editing this device's checklist.
+      pendingCloudItems=null;
       setCloudStatus("Cloud sync is on","Your changes are saved and available on your other devices.","Synced");
     } catch(err) {
       setCloudStatus("Cloud save failed",err.message,"Not synced — export a backup");
