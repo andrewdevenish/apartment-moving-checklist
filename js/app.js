@@ -100,6 +100,7 @@ let cloudWriteInFlight = false;
 const PERSONAL_WORKSPACE = { id: null, name: "My personal planner", role: "owner" };
 let activeWorkspace = PERSONAL_WORKSPACE;
 let workspaceOptions = [];
+let workspaceFeaturesAvailable = false;
 let currentInviteId = null;
 let currentInviteUrl = "";
 const inviteParams = new URLSearchParams(location.search);
@@ -174,13 +175,21 @@ function refreshWorkspaceControls() {
   ).join("");
   $("workspaceSelect").value = activeWorkspace.id || "personal";
 
-  $("createWorkspaceBtn").classList.toggle("hidden", Boolean(activeWorkspace.id));
-  const canManageInvites = Boolean(activeWorkspace.id && activeWorkspace.role === "owner");
+  $("createWorkspaceBtn").classList.toggle(
+    "hidden",
+    Boolean(activeWorkspace.id) || !workspaceFeaturesAvailable
+  );
+  const canManageInvites = Boolean(
+    workspaceFeaturesAvailable && activeWorkspace.id && activeWorkspace.role === "owner"
+  );
   $("inviteManagement").classList.toggle("hidden", !canManageInvites);
 
   if (activeWorkspace.id && activeWorkspace.role !== "owner") {
     $("workspaceRoleNote").textContent =
       "You are a member of this shared planner. The owner manages invitations.";
+  } else if (!workspaceFeaturesAvailable) {
+    $("workspaceRoleNote").textContent =
+      "Your private planner is synced. Publish firestore.rules in Firebase Console to enable shared planners.";
   } else if (!activeWorkspace.id) {
     $("workspaceRoleNote").textContent =
       "Your personal planner is private. Create a shared copy to work on one list together.";
@@ -308,6 +317,7 @@ async function loadWorkspaceDirectory() {
       role: value.role || "editor"
     };
   });
+  workspaceFeaturesAvailable = true;
   refreshWorkspaceControls();
 }
 
@@ -392,6 +402,7 @@ async function acceptPendingInvitation(user) {
 async function connectCloud(user) {
   cloudUser = user;
   cloudReady = false;
+  workspaceFeaturesAvailable = false;
   activeWorkspace = PERSONAL_WORKSPACE;
 
   if (cloudUnsubscribe) {
@@ -418,6 +429,7 @@ async function connectCloud(user) {
       // Keep established private sync working if the owner has not published
       // the new shared-workspace rules in Firebase yet.
       workspaceOptions = [];
+      workspaceFeaturesAvailable = false;
       refreshWorkspaceControls();
       setCloudStatus(
         "Private cloud sync is on",
@@ -1543,6 +1555,7 @@ $("signOutBtn").onclick = async () => {
   cloudReady = false;
   cloudUser = null;
   workspaceOptions = [];
+  workspaceFeaturesAvailable = false;
   activeWorkspace = PERSONAL_WORKSPACE;
   pendingCloudItems = null;
   currentInviteId = null;
