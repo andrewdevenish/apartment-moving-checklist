@@ -61,3 +61,47 @@ and `schemaVersion` fields. This refactor changes organization, not the data mod
 - Be careful when testing sign-in or cloud writes: the production Firebase
   project is separate from the static GitHub Pages files.
 - Export a JSON backup before substantial checklist or synchronization changes.
+
+
+## Shared planners and invitations
+
+The app supports a private planner for each account and separate shared workspaces.
+Creating a shared planner copies the currently open checklist into a new workspace;
+it does not move or overwrite the private checklist. Workspace members sign in with
+their own Firebase Authentication account. The workspace owner creates a single-use
+invitation link that expires after seven days and can be revoked or replaced.
+
+Shared checklist writes use Firestore transactions. Concurrent changes to different
+items or different fields on the same item are merged. When both people change the
+same field, the transaction that commits last wins. Reordering is preserved when
+only one person reorders during the same edit window; simultaneous reorders use the
+local transaction's order.
+
+### Firebase Console setup (required once)
+
+1. Open the Firebase project apartment-moving-checklist.
+2. In Authentication → Sign-in method, enable Google and save. Keep Email/Password
+   enabled if you want that option too.
+3. In Authentication → Settings → Authorized domains, make sure
+   andrewdevenish.github.io is listed. Add it if it is missing.
+4. Open Firestore Database → Rules.
+5. Replace the current rules with the complete contents of firestore.rules in this
+   repository, then click Publish. These rules preserve the existing private checklist
+   path and add member-only workspace access plus expiring, single-use invitations.
+6. Do not use a permissive test rule such as allowing every user to read and write.
+
+### First use
+
+1. Sign in to the live site with the account that already owns your private checklist.
+2. Choose Create shared planner and give it a name. The app copies your current private
+   checklist into the new shared planner.
+3. In the shared planner, choose Create invitation link and send the copied link to
+   your roommate.
+4. Your roommate opens the link, signs in with Google or email/password, and the
+   invitation is accepted automatically.
+5. Both people can switch between their private planner and the shared planner.
+   Only the workspace owner can create or revoke invitations.
+
+Anyone who obtains an active invitation link can use it, so send it privately.
+Each link is single-use, expires after seven days, and can be revoked by its owner.
+Keep exporting JSON backups before major changes.
