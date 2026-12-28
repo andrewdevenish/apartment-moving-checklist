@@ -726,6 +726,7 @@ function addItem() {
   $("istat").value = "Need to check";
   $("iprio").value = "Useful";
   $("icat").selectedIndex = 0;
+  $("icost").value = "";
   $("del").classList.add("hidden");
   $("dlg").showModal();
 }
@@ -742,6 +743,7 @@ function editItem(itemId) {
   $("icat").value = item.cat;
   $("istat").value = item.status;
   $("iprio").value = item.priority;
+  $("icost").value = item.cost ?? "";
   $("iqty").value = item.qty;
   $("inotes").value = item.notes;
   $("isuggest").checked = item.suggested;
@@ -784,7 +786,9 @@ $("form").onsubmit = event => {
     status: $("istat").value,
     priority: $("iprio").value,
     qty: $("iqty").value.trim(),
-    cost: previousItem ? previousItem.cost : "",
+    cost: $("icost").value === ""
+      ? ""
+      : Math.max(0, Number($("icost").value) || 0),
     notes: $("inotes").value.trim(),
     suggested: $("isuggest").checked
   };
