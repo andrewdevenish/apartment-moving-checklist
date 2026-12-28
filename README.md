@@ -83,7 +83,9 @@ also check that the invitation is still active when it is accepted.
 
 1. Open the Firebase project apartment-moving-checklist.
 2. In Authentication → Sign-in method, enable Google and save. Keep Email/Password
-   enabled if you want that option too.
+   enabled if you want that option too. If your existing planner account uses
+   email/password and you want Google to open that exact same account, sign in with
+   the password first and click Link Google account once to link the provider.
 3. In Authentication → Settings → Authorized domains, make sure
    andrewdevenish.github.io is listed. Add it if it is missing.
 4. Open Firestore Database → Rules.
