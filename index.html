@@ -471,7 +471,8 @@ h1 {
   opacity:.32;
   cursor:not-allowed
 }
-.reorder-tools:focus-within .move-buttons { display:flex }
+.reorder-tools:has(.drag-handle:focus-visible) .move-buttons,
+.reorder-tools:has(.move-buttons button:focus-visible) .move-buttons { display:flex }
 .item.dragging { opacity:.48; transform:scale(.995) }
 .item.drag-over-before,.item.drag-over-after { background:#f2f7fd }
 .item { position:relative }
