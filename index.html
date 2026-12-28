@@ -324,6 +324,12 @@ h1 {
   background:var(--bluebg);
   color:var(--blue)
 }
+.drag-handle { border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--muted); cursor:grab; padding:7px 8px; font-size:16px; line-height:1 }
+.drag-handle:active { cursor:grabbing }
+.item.dragging { opacity:.45 }
+.item.drag-over { border-color:var(--blue); outline:2px solid var(--bluebg) }
+.category-controls { display:flex; gap:7px; align-items:center }
+.category-controls select { flex:1; min-width:0 }
 .actions2 {
   display:flex;
   gap:5px
@@ -553,14 +559,14 @@ dialog::backdrop {
 </div>
 <div class="progressbox"><div style="display:flex;justify-content:space-between;gap:12px"><strong>Move readiness</strong><strong id="pct">0%</strong></div><div class="bar"><div class="fill" id="fill"></div></div><div class="small" id="done">Resolved: 0 of 0 items</div></div>
 
-<div class="toolbar"><input id="search" placeholder="Search items, categories or notes…" aria-label="Search items"><select id="category" aria-label="Filter by category"><option value="">All categories</option></select><select id="statusFilter" aria-label="Filter by status"><option value="">All statuses</option></select><select id="sort" aria-label="Sort items"><option value="category">Sort by category</option><option value="priority">Sort by priority</option><option value="status">Sort by status</option><option value="name">Sort by name</option></select><button class="btn" id="suggestions">Hide suggestions</button></div>
+<div class="toolbar"><input id="search" placeholder="Search items, categories or notes…" aria-label="Search items"><select id="category" aria-label="Filter by category"><option value="">All categories</option></select><select id="statusFilter" aria-label="Filter by status"><option value="">All statuses</option></select><select id="sort" aria-label="Sort items"><option value="category">Sort by category</option><option value="priority">Sort by priority</option><option value="status">Sort by status</option><option value="name">Sort by name</option></select><button class="btn" id="suggestions" title="Show or hide items marked as assistant suggestions." aria-label="Show or hide assistant suggestions">Hide suggestions</button></div>
 <p class="hint">Every item has its own <strong>Estimated cost (CAD)</strong> field beside it. Edit the amount there; the totals at the top update automatically. Starter amounts are rough planning estimates, not live store quotes. Use “Roommate has it / provided” when a shared item is already covered.</p>
 <div id="list"></div>
 <p class="footer">Changes are saved locally and, when signed in, synchronized through your private cloud checklist. Export backup remains available as an independent safety copy.</p>
 </div>
 <dialog id="dlg"><form class="modal" id="form"><h2 id="formtitle">Add item</h2><p class="small" style="font-weight:400;margin:0 0 14px">Edit the status, details, category or notes at any time.</p><input type="hidden" id="iid"><div class="formgrid">
 <div class="field full"><label for="iname">Item / task</label><input id="iname" required maxlength="150"></div>
-<div class="field"><label for="icat">Category</label><input id="icat" required list="cats"><datalist id="cats"></datalist></div>
+<div class="field"><label for="icat">Category</label><div class="category-controls"><select id="icat" required></select><button type="button" class="btn" id="addCategory" title="Create a new category for organizing checklist items." aria-label="Add a new category">＋</button></div></div>
 <div class="field"><label for="istat">Status</label><select id="istat"></select></div>
 <div class="field"><label for="iprio">Priority</label><select id="iprio"><option>Essential</option><option>Useful</option><option>Optional</option><option>Personal</option></select></div>
 <div class="field full"><label for="iqty">Quantity (optional)</label><input id="iqty" maxlength="60" placeholder="For example: 1, 2 sets, or as needed"></div>
@@ -1476,21 +1482,61 @@ function setup(){
 }
 // Rebuild the visible checklist and dashboard from application state.
 function render(){
- const cats=[...new Set(data.map(x=>x.cat))].sort((a,b)=>a.localeCompare(b)),oldCat=$("category").value;
+ const cats=[...new Set(data.map(x=>x.cat))].sort((a,b)=>a.localeCompare(b)),oldCat=$("category").value,editCat=$("icat").value;
  $("category").innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");if(cats.includes(oldCat))$("category").value=oldCat;
- $("cats").innerHTML=cats.map(c=>`<option value="${esc(c)}">`).join("");
+ $("icat").innerHTML=cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");
+ if(cats.includes(editCat))$("icat").value=editCat;
  const q=$("search").value.trim().toLocaleLowerCase(),cat=$("category").value,status=$("statusFilter").value,sort=$("sort").value;
  let arr=data.filter(x=>(!status||x.status===status)&&(!cat||x.cat===cat)&&(showSuggestions||!x.suggested)&&(!q||(x.name+" "+x.notes+" "+x.cat+" "+x.status).toLocaleLowerCase().includes(q)));
  const rank={Essential:0,Useful:1,Personal:2,Optional:3};
- arr.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="priority"?(rank[a.priority]??9)-(rank[b.priority]??9):sort==="status"?STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status):a.cat.localeCompare(b.cat)||a.name.localeCompare(b.name));
+ const originalOrder=new Map(data.map((item,index)=>[item.id,index]));
+ arr.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="priority"?(rank[a.priority]??9)-(rank[b.priority]??9):sort==="status"?STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status):a.cat.localeCompare(b.cat)||originalOrder.get(a.id)-originalOrder.get(b.id));
  const groups={};arr.forEach(x=>(groups[x.cat]??=[]).push(x));
- $("list").innerHTML=arr.length?Object.entries(groups).map(([cat,items])=>`<section class="group"><div class="grouphead"><h2>${esc(cat)}</h2><span>${items.length} item${items.length===1?"":"s"}</span></div>${items.map(item=>`<article class="item"><div><div class="name">${esc(item.name)}</div><div class="meta">${item.suggested?'<span class="suggest">Suggestion</span>':""}${esc(item.priority)}${item.qty?" · Qty: "+esc(item.qty):""}${item.notes?"<br>"+esc(item.notes):""}</div></div><select class="${statusClass(item.status)}" data-status="${esc(item.id)}" aria-label="Status for ${esc(item.name)}">${STATUSES.map(s=>`<option value="${esc(s)}" ${s===item.status?"selected":""}>${esc(s)}</option>`).join("")}</select><div class="costcell"><label for="cost-${esc(item.id)}">Estimated cost (CAD)</label><div class="costinput"><span>$</span><input id="cost-${esc(item.id)}" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Not set" value="${item.cost!==""&&item.cost!==undefined?esc(item.cost):""}" data-cost="${esc(item.id)}" aria-label="Estimated cost in Canadian dollars for ${esc(item.name)}"></div><div class="costhint">${Number(item.cost)===0?"No new purchase planned / task only":(item.cost!==""&&item.cost!==undefined?"Budget estimate · editable":"Estimate not set")}</div></div><div class="actions2"><button class="mini" data-edit="${esc(item.id)}" aria-label="Edit ${esc(item.name)}">Edit</button><button class="mini" data-remove="${esc(item.id)}" aria-label="Delete ${esc(item.name)}">×</button></div></article>`).join("")}</section>`).join(""):'<div class="empty">No items match these filters.</div>';
+ $("list").innerHTML=arr.length?Object.entries(groups).map(([cat,items])=>`<section class="group"><div class="grouphead"><h2>${esc(cat)}</h2><span>${items.length} item${items.length===1?"":"s"}</span></div>${items.map(item=>`<article class="item" data-item-id="${esc(item.id)}"><button type="button" class="drag-handle" draggable="true" title="Drag this item up or down within its category." aria-label="Drag ${esc(item.name)} to reorder">⠿</button><div><div class="name">${esc(item.name)}</div><div class="meta">${item.suggested?'<span class="suggest">Suggestion</span>':""}${esc(item.priority)}${item.qty?" · Qty: "+esc(item.qty):""}${item.notes?"<br>"+esc(item.notes):""}</div></div><select class="${statusClass(item.status)}" data-status="${esc(item.id)}" aria-label="Status for ${esc(item.name)}">${STATUSES.map(s=>`<option value="${esc(s)}" ${s===item.status?"selected":""}>${esc(s)}</option>`).join("")}</select><div class="costcell"><label for="cost-${esc(item.id)}">Estimated cost (CAD)</label><div class="costinput"><span>$</span><input id="cost-${esc(item.id)}" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Not set" value="${item.cost!==""&&item.cost!==undefined?esc(item.cost):""}" data-cost="${esc(item.id)}" aria-label="Estimated cost in Canadian dollars for ${esc(item.name)}"></div><div class="costhint">${Number(item.cost)===0?"No new purchase planned / task only":(item.cost!==""&&item.cost!==undefined?"Budget estimate · editable":"Estimate not set")}</div></div><div class="actions2"><button class="mini" data-edit="${esc(item.id)}" aria-label="Edit ${esc(item.name)}">Edit</button><button class="mini" data-remove="${esc(item.id)}" aria-label="Delete ${esc(item.name)}" title="Delete this item from your checklist.">×</button></div></article>`).join("")}</section>`).join(""):'<div class="empty">No items match these filters.</div>';
  const n=data.length,have=data.filter(x=>x.status==="Have it / bringing").length,buy=data.filter(x=>x.status==="Need to buy").length,confirm=data.filter(x=>["Confirm with roommate","Need to check apartment","Need to check","Need to confirm"].includes(x.status)).length,decide=data.filter(x=>["Need to decide","Need to prepare"].includes(x.status)).length,resolved=data.filter(x=>["Have it / bringing","Roommate has it / provided","Done / arranged","Not bringing"].includes(x.status)).length;
  $("total").textContent=n;$("have").textContent=have;$("buy").textContent=buy;$("confirm").textContent=confirm;$("decide").textContent=decide;$("resolved").textContent=resolved;
  updateCostSummary();
  const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
  document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;save();render()}});// Keep the field stable while the user is typing. Update the visible totals immediately,
   // but persist to local storage and the cloud only after the field loses focus.
+  // Reorder items within their own category using the dedicated drag handle.
+  let draggedId=null;
+  document.querySelectorAll(".drag-handle").forEach(handle=>{
+    handle.ondragstart=event=>{
+      draggedId=handle.closest("[data-item-id]").dataset.itemId;
+      event.dataTransfer.effectAllowed="move";
+      event.dataTransfer.setData("text/plain",draggedId);
+      handle.closest(".item").classList.add("dragging");
+    };
+    handle.ondragend=()=>{
+      document.querySelectorAll(".item").forEach(row=>row.classList.remove("dragging","drag-over"));
+      draggedId=null;
+    };
+  });
+  document.querySelectorAll(".item[data-item-id]").forEach(row=>{
+    row.ondragover=event=>{
+      if(sort!=="category")return;
+      const source=data.find(item=>item.id===draggedId);
+      const target=data.find(item=>item.id===row.dataset.itemId);
+      if(!source||!target||source.cat!==target.cat)return;
+      event.preventDefault();
+      row.classList.add("drag-over");
+    };
+    row.ondragleave=()=>row.classList.remove("drag-over");
+    row.ondrop=event=>{
+      if(sort!=="category")return;
+      event.preventDefault();
+      const sourceIndex=data.findIndex(item=>item.id===draggedId);
+      const targetId=row.dataset.itemId;
+      const targetIndex=data.findIndex(item=>item.id===targetId);
+      if(sourceIndex<0||targetIndex<0||data[sourceIndex].cat!==data[targetIndex].cat)return;
+      const [moved]=data.splice(sourceIndex,1);
+      const adjustedTarget=data.findIndex(item=>item.id===targetId);
+      data.splice(adjustedTarget,0,moved);
+      save();
+      render();
+    };
+  });
   document.querySelectorAll("[data-cost]").forEach(input=>{
     input.oninput=()=>{
       const item=data.find(entry=>entry.id===input.dataset.cost);
@@ -1509,13 +1555,14 @@ function render(){
   });
 }
 // Add, edit, and remove checklist items.
-function add(){editing=null;$("form").reset();$("formtitle").textContent="Add item";$("iid").value="";$("istat").value="Need to check";$("iprio").value="Useful";$("del").classList.add("hidden");$("dlg").showModal()}
+function add(){editing=null;$("form").reset();$("formtitle").textContent="Add item";$("iid").value="";$("istat").value="Need to check";$("iprio").value="Useful";$("icat").selectedIndex=0;$("del").classList.add("hidden");$("dlg").showModal()}
 function edit(id){const x=data.find(x=>x.id===id);if(!x)return;editing=id;$("formtitle").textContent="Edit item";$("iid").value=id;$("iname").value=x.name;$("icat").value=x.cat;$("istat").value=x.status;$("iprio").value=x.priority;$("iqty").value=x.qty;$("inotes").value=x.notes;$("isuggest").checked=x.suggested;$("del").classList.remove("hidden");$("dlg").showModal()}
 function remove(id){const x=data.find(x=>x.id===id);if(x&&confirm(`Delete “${x.name}”?`)){data=data.filter(x=>x.id!==id);save();render();notify("Item deleted")}}
 // User interface event handlers
 $("form").onsubmit=e=>{e.preventDefault();const name=$("iname").value.trim(),cat=$("icat").value.trim();if(!name||!cat)return;const previous=editing?data.find(y=>y.id===editing):null;const x={id:editing||("custom-"+Date.now()),name,cat,status:$("istat").value,priority:$("iprio").value,qty:$("iqty").value.trim(),cost:previous?previous.cost:"",notes:$("inotes").value.trim(),suggested:$("isuggest").checked};if(editing){const i=data.findIndex(y=>y.id===editing);if(i>=0)data[i]=x}else data.push(x);save();$("dlg").close();render();notify("Saved")};
+$("addCategory").onclick=()=>{const name=prompt("Enter a name for the new category:");if(!name)return;const category=name.trim();if(!category)return;const existing=[...$("icat").options].find(option=>option.value.toLocaleLowerCase()===category.toLocaleLowerCase());if(existing){$("icat").value=existing.value;return;}const option=document.createElement("option");option.value=category;option.textContent=category;$("icat").append(option);$("icat").value=category;};
 $("del").onclick=()=>{if(editing){$("dlg").close();remove(editing)}};$("add").onclick=add;$("cancel").onclick=()=>$("dlg").close();$("search").oninput=render;$("category").onchange=render;$("statusFilter").onchange=render;$("sort").onchange=render;
-$("suggestions").onclick=()=>{showSuggestions=!showSuggestions;$("suggestions").textContent=showSuggestions?"Hide suggestions":"Show suggestions";render()};
+$("suggestions").onclick=()=>{showSuggestions=!showSuggestions;$("suggestions").textContent=showSuggestions?"Hide suggestions":"Show suggestions";$("suggestions").title=showSuggestions?"Hide items marked as assistant suggestions.":"Show items marked as assistant suggestions.";render()};
 $("export").onclick=()=>{const blob=new Blob([JSON.stringify({format:"apartment-move-checklist",version:4,exportedAt:new Date().toISOString(),items:data},null,2)],{type:"application/json"}),a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download="apartment-moving-checklist-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notify("Backup exported")};
 $("import").onclick=()=>$("file").click();$("file").onchange=async e=>{try{if(!e.target.files||!e.target.files[0])return;const j=JSON.parse(await e.target.files[0].text()),a=Array.isArray(j)?j:j.items;if(!Array.isArray(a)||!a.every(x=>x&&typeof x.name==="string"))throw new Error("Invalid file");if(confirm(`Replace your current ${data.length}-item checklist with the ${a.length}-item backup?`)){data=a.map(normalizeItem);save();render();notify("Backup imported")}}catch(e){alert("That backup file could not be read. Your current checklist was not changed.")}finally{e.target.value=""}};
 $("print").onclick=()=>window.print();
