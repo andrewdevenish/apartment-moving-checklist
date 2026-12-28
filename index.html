@@ -603,6 +603,7 @@ const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
 // Cloud synchronization state
 let cloudUser=null, cloudUnsubscribe=null, cloudReady=false, cloudWriteTimer=null, applyingCloud=false;
+let pendingCloudItems=null, cloudWriteInFlight=false;
 const cloudDoc = () => doc(db,"users",cloudUser.uid,"checklist","current");
 function setCloudStatus(heading,message,state) {
   $("cloudHeading").textContent=heading;
@@ -647,14 +648,14 @@ function setCloudStatus(heading,message,state) {
       if(!snap.exists())return;
       const remote=snap.data().items;
       if(!Array.isArray(remote))return;
-      const remoteJson=JSON.stringify(remote),localJson=JSON.stringify(data);
+      const normalizedRemote=remote.map(normalizeItem);
+      const remoteJson=JSON.stringify(normalizedRemote),localJson=JSON.stringify(data);
+      // Firestore can return equivalent records with omitted/default fields or a
+      // different property order. Compare normalized application data to avoid
+      // rerendering the whole UI for our own acknowledged writes.
       if(remoteJson!==localJson && !snap.metadata.hasPendingWrites) {
-        applyingCloud=true;
-        data=remote.map(normalizeItem);
-        localStorage.setItem(KEY,JSON.stringify(data));
-        render();
-        applyingCloud=false;
-        setCloudStatus("Cloud sync is on","A change from your other device has been received.","Up to date");
+        pendingCloudItems=normalizedRemote;
+        applyPendingCloudItems();
       }
     },err=> {
       setCloudStatus("Cloud sync error",err.message,"Not syncing");
@@ -669,15 +670,40 @@ function setCloudStatus(heading,message,state) {
   clearTimeout(cloudWriteTimer);
   setCloudStatus("Cloud sync is on","Saving your latest changes…","Syncing…");
   cloudWriteTimer=setTimeout(async()=> {
+    cloudWriteTimer=null;
     try {
+      cloudWriteInFlight=true;
       await setDoc(cloudDoc(), {
         items:data,updatedAt:serverTimestamp(),schemaVersion:1
       });
+      // This successful local write supersedes any remote snapshot deferred
+      // while the user was editing this device's checklist.
+      pendingCloudItems=null;
       setCloudStatus("Cloud sync is on","Your changes are saved and available on your other devices.","Synced");
     } catch(err) {
       setCloudStatus("Cloud save failed",err.message,"Not synced — export a backup");
+    } finally {
+      cloudWriteInFlight=false;
+      applyPendingCloudItems();
     }
   },450);
+}
+function applyPendingCloudItems() {
+  if(!pendingCloudItems || cloudWriteInFlight || cloudWriteTimer) return;
+  const active=document.activeElement;
+  const dialog=$("dlg");
+  // Never replace any focused form control or button. This covers checklist
+  // item controls, filters, search, modal fields, and account inputs.
+  if((active && active.matches("input,select,textarea,button")) || (dialog && dialog.open)) return;
+  const next=pendingCloudItems;
+  pendingCloudItems=null;
+  if(JSON.stringify(next)===JSON.stringify(data)) return;
+  applyingCloud=true;
+  data=next;
+  localStorage.setItem(KEY,JSON.stringify(data));
+  render();
+  applyingCloud=false;
+  setCloudStatus("Cloud sync is on","A change from your other device has been received.","Up to date");
 } // Default checklist items and starter estimates
 const seed=[["Twin mattress",
 "Bedroom",
@@ -1489,6 +1515,12 @@ function setup(){
  $("statusFilter").innerHTML='<option value="">All statuses</option>'+STATUSES.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
 }
 // Rebuild the visible checklist and dashboard from application state.
+function refreshProgress(){
+ const n=data.length,have=data.filter(x=>x.status==="Have it / bringing").length,buy=data.filter(x=>x.status==="Need to buy").length,confirm=data.filter(x=>["Confirm with roommate","Need to check apartment","Need to check","Need to confirm"].includes(x.status)).length,decide=data.filter(x=>["Need to decide","Need to prepare"].includes(x.status)).length,resolved=data.filter(x=>["Have it / bringing","Roommate has it / provided","Done / arranged","Not bringing"].includes(x.status)).length;
+ $("total").textContent=n;$("have").textContent=have;$("buy").textContent=buy;$("confirm").textContent=confirm;$("decide").textContent=decide;$("resolved").textContent=resolved;
+ updateCostSummary();
+ const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
+}
 function render(){
  const cats=[...new Set(data.map(x=>x.cat))].sort((a,b)=>a.localeCompare(b)),oldCat=$("category").value,editCat=$("icat").value;
  $("category").innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");if(cats.includes(oldCat))$("category").value=oldCat;
@@ -1501,11 +1533,8 @@ function render(){
  arr.sort((a,b)=>sort==="name"?a.name.localeCompare(b.name):sort==="priority"?(rank[a.priority]??9)-(rank[b.priority]??9):sort==="status"?STATUSES.indexOf(a.status)-STATUSES.indexOf(b.status):a.cat.localeCompare(b.cat)||originalOrder.get(a.id)-originalOrder.get(b.id));
  const groups={};arr.forEach(x=>(groups[x.cat]??=[]).push(x));
  $("list").innerHTML=arr.length?Object.entries(groups).map(([cat,items])=>`<section class="group"><div class="grouphead"><h2>${esc(cat)}</h2><span>${items.length} item${items.length===1?"":"s"}</span></div>${items.map(item=>`<article class="item" data-item-id="${esc(item.id)}"><button type="button" class="drag-handle" draggable="true" title="Drag this item up or down within its category." aria-label="Drag ${esc(item.name)} to reorder">⠿</button><div><div class="name">${esc(item.name)}</div><div class="meta">${item.suggested?'<span class="suggest">Suggestion</span>':""}${esc(item.priority)}${item.qty?" · Qty: "+esc(item.qty):""}${item.notes?"<br>"+esc(item.notes):""}</div></div><select class="${statusClass(item.status)}" data-status="${esc(item.id)}" aria-label="Status for ${esc(item.name)}">${STATUSES.map(s=>`<option value="${esc(s)}" ${s===item.status?"selected":""}>${esc(s)}</option>`).join("")}</select><div class="costcell"><label for="cost-${esc(item.id)}">Estimated cost (CAD)</label><div class="costinput"><span>$</span><input id="cost-${esc(item.id)}" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Not set" value="${item.cost!==""&&item.cost!==undefined?esc(item.cost):""}" data-cost="${esc(item.id)}" aria-label="Estimated cost in Canadian dollars for ${esc(item.name)}"></div><div class="costhint">${Number(item.cost)===0?"No new purchase planned / task only":(item.cost!==""&&item.cost!==undefined?"Budget estimate · editable":"Estimate not set")}</div></div><div class="actions2"><button class="mini" data-edit="${esc(item.id)}" aria-label="Edit ${esc(item.name)}">Edit</button><button class="mini" data-remove="${esc(item.id)}" aria-label="Delete ${esc(item.name)}" title="Delete this item from your checklist.">×</button></div></article>`).join("")}</section>`).join(""):'<div class="empty">No items match these filters.</div>';
- const n=data.length,have=data.filter(x=>x.status==="Have it / bringing").length,buy=data.filter(x=>x.status==="Need to buy").length,confirm=data.filter(x=>["Confirm with roommate","Need to check apartment","Need to check","Need to confirm"].includes(x.status)).length,decide=data.filter(x=>["Need to decide","Need to prepare"].includes(x.status)).length,resolved=data.filter(x=>["Have it / bringing","Roommate has it / provided","Done / arranged","Not bringing"].includes(x.status)).length;
- $("total").textContent=n;$("have").textContent=have;$("buy").textContent=buy;$("confirm").textContent=confirm;$("decide").textContent=decide;$("resolved").textContent=resolved;
- updateCostSummary();
- const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
- document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;save();render()}});// Keep the field stable while the user is typing. Update the visible totals immediately,
+ refreshProgress();
+ document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;sel.className=statusClass(x.status);save();refreshProgress()}});// Keep the field stable while the user is typing. Update the visible totals immediately,
   // but persist to local storage and the cloud only after the field loses focus.
   // Reorder within the same category. The insertion marker follows the pointer,
   // so dropping near the top/bottom of a row inserts before/after that row.
@@ -1590,6 +1619,11 @@ $("authForm").onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAnd
 $("createAccountBtn").onclick=async()=>{try{await createUserWithEmailAndPassword(auth,$("authEmail").value.trim(),$("authPassword").value);$("authPassword").value="";}catch(err){setCloudStatus("Account creation failed",err.message,"Not signed in");}};
 $("signOutBtn").onclick=async()=>{if(cloudUnsubscribe){cloudUnsubscribe();cloudUnsubscribe=null;}cloudReady=false;cloudUser=null;await signOut(auth);setAuthControls(false);setCloudStatus("Signed out","This browser will keep its local copy. Sign in again to synchronize.","Local only");};
 setup();initialize();render();setAuthControls(false);
+document.addEventListener("focusout",event=>{
+  if(event.target && event.target.matches("input,select,textarea,button")){
+    setTimeout(applyPendingCloudItems,0);
+  }
+});
 onAuthStateChanged(auth,user=>{if(user)connectCloud(user);else{cloudUser=null;cloudReady=false;setAuthControls(false);if(!$("cloudHeading").textContent.startsWith("Signed out"))setCloudStatus("Cloud sync not connected","Sign in to sync this checklist between your devices. On first setup, use the device with your most up-to-date checklist.","Local changes are saved in this browser.");}});
 </script>
 </body>
