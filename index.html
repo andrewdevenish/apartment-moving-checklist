@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Apartment Moving Master Planner</title>
+<title>Apartment Moving Checklist</title>
 <style>
 :root {
   --bg:#f3f5f7;
@@ -10,8 +10,8 @@
   --ink:#202936;
   --muted:#687586;
   --line:#dce3ea;
-  --blue:#315f88;
-  --bluebg:#eaf1f7;
+  --blue:#2e73b4;
+  --bluebg:#eaf3fc;
   --green:#28684e;
   --greenbg:#e8f3ed;
   --amber:#855b19;
@@ -25,7 +25,12 @@
 }
 body {
   margin:0;
-  background:var(--bg);
+  background-color:#0b1e39;
+  background-image:linear-gradient(rgba(4,15,31,.25),rgba(4,15,31,.36)),url("assets/moving-background.webp");
+  background-size:cover;
+  background-position:center top;
+  background-repeat:no-repeat;
+  background-attachment:fixed;
   color:var(--ink);
   font:15px/1.48 system-ui,-apple-system,Segoe UI,sans-serif
 }
@@ -34,11 +39,36 @@ body {
   margin:auto;
   padding:24px 18px 56px
 }
-header {
+.site-header {
   display:flex;
   justify-content:space-between;
   gap:18px;
-  align-items:flex-start
+  align-items:center
+}
+.brand-lockup {
+  flex:1;
+  min-width:0
+}
+.brand-picture {
+  display:block
+}
+.brand-art {
+  display:block;
+  width:100%;
+  max-width:875px;
+  height:auto;
+  border:1px solid rgba(113,190,255,.55);
+  border-radius:14px;
+  box-shadow:0 12px 30px rgba(1,10,24,.28)
+}
+.mobile-brand-title {
+  display:none
+}
+.site-sub {
+  color:rgba(241,247,255,.92);
+  margin:9px 2px 14px;
+  max-width:800px;
+  text-shadow:0 1px 8px rgba(0,0,0,.34)
 }
 .eyebrow {
   color:var(--blue);
@@ -501,6 +531,16 @@ dialog::backdrop {
   border-color:var(--blue)
 }
 @media(max-width:950px) {
+  .site-header {
+    flex-direction:column;
+    align-items:stretch
+  }
+  .brand-art {
+    max-width:100%
+  }
+  .actions {
+    justify-content:flex-end
+  }
   .stats {
     grid-template-columns:repeat(3,1fr)
   }
@@ -524,8 +564,39 @@ dialog::backdrop {
   .costside {
     min-height:86px
   }
-  header {
+  .site-header {
     display:block
+  }
+  .brand-lockup {
+    display:flex;
+    align-items:center;
+    gap:12px
+  }
+  .brand-picture {
+    flex:0 0 64px;
+    width:64px;
+    height:64px
+  }
+  .brand-art {
+    width:64px;
+    height:64px;
+    max-width:none;
+    object-fit:contain;
+    border-radius:12px;
+    border:1px solid rgba(113,190,255,.45);
+    box-shadow:0 8px 22px rgba(1,10,24,.24)
+  }
+  .mobile-brand-title {
+    display:block;
+    color:#fff;
+    font-size:clamp(19px,5vw,24px);
+    font-weight:820;
+    line-height:1.1;
+    letter-spacing:-.035em
+  }
+  .site-sub {
+    color:rgba(236,244,255,.87);
+    margin:10px 2px 14px
   }
   .actions {
     margin-top:13px
@@ -592,7 +663,8 @@ dialog::backdrop {
 }
 @media print {
   body {
-    background:white
+    background:white;
+    background-image:none
   }
   .wrap {
     max-width:none;
@@ -626,10 +698,13 @@ dialog::backdrop {
   }
 }
 </style>  <!-- Main application styles are kept in this file for simple GitHub Pages hosting. -->
+  <meta name="theme-color" content="#0b1e39">
+  <link rel="icon" type="image/webp" href="assets/moving-logo.webp">
 </head>
 <body>
   <div class="wrap">
-<header><div><div class="eyebrow">Apartment move · personal master planner</div><h1>Moving checklist</h1><p class="sub">A practical bring / buy / confirm plan built around the belongings and decisions you have already identified.</p></div><div class="actions"><button class="btn primary" id="add">＋ Add item</button><button class="btn" id="export">Export backup</button><button class="btn" id="import">Import backup</button><button class="btn" id="print">Print</button><input id="file" type="file" accept="application/json" hidden></div></header>
+<header class="site-header"><div class="brand-lockup"><picture class="brand-picture"><source media="(max-width:650px)" srcset="assets/moving-logo.webp"><img class="brand-art" src="assets/moving-header.webp" alt="Apartment Moving Checklist"></picture><span class="mobile-brand-title">Apartment Moving Checklist</span></div><div class="actions"><button class="btn primary" id="add">＋ Add item</button><button class="btn" id="export">Export backup</button><button class="btn" id="import">Import backup</button><button class="btn" id="print">Print</button><input id="file" type="file" accept="application/json" hidden></div></header>
+<p class="sub site-sub">A practical bring / buy / confirm plan built around the belongings and decisions you have already identified.</p>
 <section class="panel" id="cloudPanel" style="margin:16px 0 10px">
  <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
   <div><strong id="cloudHeading">Cloud sync not connected</strong><div class="small" id="cloudMessage">Sign in to sync this checklist between your devices. Before first sign-in, import your latest backup if your current checklist is in a different browser or local HTML file. The first signed-in device seeds the cloud.</div></div>
