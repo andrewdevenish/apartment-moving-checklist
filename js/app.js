@@ -61,8 +61,6 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character =>
   "'": "&#39;"
 }[character]));
 
-const keyName = value => String(value ?? "").trim().toLocaleLowerCase();
-
 let data = loadChecklist();
 let showSuggestions = true;
 let editingItemId = null;
