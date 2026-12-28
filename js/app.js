@@ -28,7 +28,9 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   linkWithPopup,
+  linkWithRedirect,
   signOut
 } from "./firebase.js";
 
@@ -1471,7 +1473,12 @@ $("authForm").onsubmit = async event => {
 $("googleSignInBtn").onclick = async () => {
   try {
     const provider = new GoogleAuthProvider();
-    await signInWithPopup(auth, provider);
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      // Redirect is more reliable than a popup on narrow/mobile browsers.
+      await signInWithRedirect(auth, provider);
+    } else {
+      await signInWithPopup(auth, provider);
+    }
   } catch (error) {
     const messages = {
       "auth/popup-closed-by-user": "The Google sign-in window was closed before sign-in finished.",
@@ -1491,6 +1498,10 @@ $("linkGoogleBtn").onclick = async () => {
   if (!auth.currentUser) return;
   try {
     const provider = new GoogleAuthProvider();
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      await linkWithRedirect(auth.currentUser, provider);
+      return;
+    }
     await linkWithPopup(auth.currentUser, provider);
     cloudUser = auth.currentUser;
     setAuthControls(true);
