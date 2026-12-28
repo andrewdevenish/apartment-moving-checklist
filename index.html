@@ -84,9 +84,48 @@
         <button class="btn hidden" id="signOutBtn" type="button">Sign out</button>
       </form>
 
+      <div class="workspace-controls hidden" id="workspaceControls">
+        <div class="workspace-row">
+          <label class="workspace-picker" for="workspaceSelect">
+            Active planner
+            <select id="workspaceSelect" aria-label="Choose which planner to edit"></select>
+          </label>
+          <button class="btn primary" id="createWorkspaceBtn" type="button">
+            Create shared planner
+          </button>
+        </div>
+        <p class="small workspace-role-note" id="workspaceRoleNote">
+          Your personal planner is private. Create a shared copy to work on one list together.
+        </p>
+
+        <div class="invite-management hidden" id="inviteManagement">
+          <div class="invite-heading">
+            <div>
+              <strong>Invite your roommate</strong>
+              <p class="small">Create a one-time link that expires after seven days.</p>
+            </div>
+            <div class="invite-actions">
+              <button class="btn primary" id="inviteActionBtn" type="button">
+                Create invitation link
+              </button>
+              <button class="btn hidden" id="revokeInviteBtn" type="button">
+                Revoke link
+              </button>
+            </div>
+          </div>
+          <p class="small invite-message" id="inviteMessage">
+            No active invitation link. Create one when ready.
+          </p>
+          <div class="invite-link-row hidden" id="inviteLinkRow">
+            <input id="inviteLink" type="url" readonly aria-label="Invitation link">
+            <button class="btn" id="copyInviteBtn" type="button">Copy link</button>
+          </div>
+        </div>
+      </div>
+
       <div class="small cloud-note">
-        Your checklist is private to your signed-in account. Keep using Export backup
-        as an extra safety copy.
+        Your private planner is visible only to your account. Shared planners are available
+        only to their invited members. Keep using Export backup as an extra safety copy.
       </div>
     </section>
 
