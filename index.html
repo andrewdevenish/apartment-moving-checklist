@@ -1489,7 +1489,24 @@ function render(){
  $("total").textContent=n;$("have").textContent=have;$("buy").textContent=buy;$("confirm").textContent=confirm;$("decide").textContent=decide;$("resolved").textContent=resolved;
  updateCostSummary();
  const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
- document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;save();render()}});document.querySelectorAll("[data-cost]").forEach(input=>{input.oninput=()=>{const x=data.find(x=>x.id===input.dataset.cost);if(x){x.cost=input.value===""?"":Math.max(0,Number(input.value)||0);save();updateCostSummary()}}});
+ document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;save();render()}});// Keep the field stable while the user is typing. Update the visible totals immediately,
+  // but persist to local storage and the cloud only after the field loses focus.
+  document.querySelectorAll("[data-cost]").forEach(input=>{
+    input.oninput=()=>{
+      const item=data.find(entry=>entry.id===input.dataset.cost);
+      if(item){
+        item.cost=input.value===""?"":Math.max(0,Number(input.value)||0);
+        updateCostSummary();
+      }
+    };
+    input.onblur=()=>{
+      const item=data.find(entry=>entry.id===input.dataset.cost);
+      if(item){
+        item.cost=input.value===""?"":Math.max(0,Number(input.value)||0);
+        save();
+      }
+    };
+  });
 }
 // Add, edit, and remove checklist items.
 function add(){editing=null;$("form").reset();$("formtitle").textContent="Add item";$("iid").value="";$("istat").value="Need to check";$("iprio").value="Useful";$("del").classList.add("hidden");$("dlg").showModal()}
