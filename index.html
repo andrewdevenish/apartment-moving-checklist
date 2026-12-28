@@ -259,7 +259,7 @@ h1 {
 }
 .drag-placeholder {
   display:block;
-  width:24px;
+  width:40px;
   height:24px
 }
 .hint {
@@ -313,7 +313,7 @@ h1 {
 }
 .item {
   display:grid;
-  grid-template-columns:28px minmax(200px,1fr) minmax(175px,205px) minmax(130px,150px) auto;
+  grid-template-columns:40px minmax(200px,1fr) minmax(175px,205px) minmax(130px,150px) auto;
   gap:12px;
   align-items:center;
   background:#fff;
@@ -416,10 +416,69 @@ h1 {
   background:var(--bluebg);
   color:var(--blue)
 }
-.drag-handle { width:24px; height:24px; min-width:24px; padding:0; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--muted); cursor:grab; font-size:14px; line-height:1; justify-self:center }
+.reorder-tools {
+  width:40px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:4px
+}
+.drag-handle {
+  width:32px;
+  height:32px;
+  min-width:32px;
+  padding:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:#fff;
+  color:var(--muted);
+  cursor:grab;
+  font-size:17px;
+  line-height:1;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none
+}
 .drag-handle:active { cursor:grabbing }
-.item.dragging { opacity:.4 }
+.drag-handle:focus-visible {
+  outline:2px solid #8abcf0;
+  outline-offset:2px
+}
+.move-buttons {
+  display:none;
+  flex-direction:column;
+  gap:3px
+}
+.move-buttons .mini {
+  width:36px;
+  height:36px;
+  min-width:36px;
+  padding:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:17px;
+  font-weight:800;
+  line-height:1;
+  touch-action:manipulation
+}
+.move-buttons button:disabled {
+  opacity:.32;
+  cursor:not-allowed
+}
+.reorder-tools:focus-within .move-buttons { display:flex }
+.item.dragging { opacity:.48; transform:scale(.995) }
+.item.drag-over-before,.item.drag-over-after { background:#f2f7fd }
 .item { position:relative }
+body.reordering,body.reordering * {
+  user-select:none!important;
+  -webkit-user-select:none!important
+}
 .item.drag-over-before::before,.item.drag-over-after::after { content:""; position:absolute; left:8px; right:8px; height:3px; border-radius:3px; background:var(--blue); pointer-events:none; z-index:2 }
 .item.drag-over-before::before { top:-5px }
 .item.drag-over-after::after { bottom:-5px }
@@ -628,13 +687,14 @@ dialog::backdrop {
     flex:1
   }
   .item {
-    grid-template-columns:28px minmax(0,1fr) auto;
+    grid-template-columns:40px minmax(0,1fr) auto;
     gap:8px
   }
-  .drag-handle {
+  .reorder-tools {
     grid-column:1;
     grid-row:1/4;
-    align-self:center
+    align-self:stretch;
+    justify-self:center
   }
   .item select {
     grid-column:2;
@@ -661,6 +721,11 @@ dialog::backdrop {
     gap:10px
   }
 }
+@media (hover:none), (pointer:coarse), (max-width:760px) {
+  .move-buttons {
+    display:flex
+  }
+}
 @media print {
   body {
     background:white;
@@ -670,7 +735,7 @@ dialog::backdrop {
     max-width:none;
     padding:0
   }
-  .actions,.toolbar,.group-tools,.hint,.actions2,.footer,.item select {
+  .actions,.toolbar,.group-tools,.hint,.actions2,.footer,.item select,.reorder-tools,.drag-placeholder {
     display:none!important
   }
   .stats {
@@ -732,7 +797,7 @@ dialog::backdrop {
 
 <div class="toolbar"><input id="search" placeholder="Search items, categories or notes…" aria-label="Search items"><select id="category" aria-label="Filter by category"><option value="">All categories</option></select><select id="statusFilter" aria-label="Filter by status"><option value="">All statuses</option></select><select id="sort" aria-label="Sort items"><option value="category">Sort by category</option><option value="priority">Sort by priority</option><option value="status">Sort by status</option><option value="name">Sort by name</option></select><button class="btn" id="suggestions" title="Show or hide items marked as assistant suggestions." aria-label="Show or hide assistant suggestions">Hide suggestions</button></div>
 <div class="group-tools"><label class="group-select" for="groupBy">Group items by <select id="groupBy" aria-label="Group items by"><option value="category">Category</option><option value="status">Status</option><option value="priority">Priority</option><option value="completion">Completion (resolved / not resolved)</option><option value="suggestions">Checklist type</option><option value="cost">Cost estimate</option></select></label><div class="group-actions"><button class="btn" type="button" id="collapseAll" title="Collapse every group currently shown by your filters.">Collapse all</button><button class="btn" type="button" id="expandAll" title="Expand every group currently shown by your filters.">Expand all</button></div></div>
-<p class="hint">Every item has its own <strong>Estimated cost (CAD)</strong> field beside it. Edit the amount there; the totals at the top update automatically. Starter amounts are rough planning estimates, not live store quotes. Use “Roommate has it / provided” when a shared item is already covered.</p>
+<p class="hint">Every item has its own <strong>Estimated cost (CAD)</strong> field beside it. Edit the amount there; the totals at the top update automatically. Starter amounts are rough planning estimates, not live store quotes. Use “Roommate has it / provided” when a shared item is already covered. When grouped and sorted by category, use the grip or the move buttons to reorder items within that category.</p>
 <div id="list"></div>
 <p class="footer">Changes are saved locally and, when signed in, synchronized through your private cloud checklist. Export backup remains available as an independent safety copy.</p>
 </div>
@@ -1731,6 +1796,44 @@ function refreshProgress(){
  updateCostSummary();
  const pct=n?Math.round(resolved/n*100):0;$("pct").textContent=pct+"%";$("fill").style.width=pct+"%";$("done").textContent=`Resolved: ${resolved} of ${n} items (bringing, provided, arranged or intentionally not bringing)`;
 }
+// Reorder items relative to another item without crossing category boundaries.
+function reorderItemRelative(sourceId,targetId,insertAfter){
+ if(!sourceId||!targetId||sourceId===targetId)return false;
+ const sourceIndex=data.findIndex(item=>item.id===sourceId);
+ const targetIndex=data.findIndex(item=>item.id===targetId);
+ if(sourceIndex<0||targetIndex<0)return false;
+ const source=data[sourceIndex],target=data[targetIndex];
+ if(source.cat!==target.cat)return false;
+ const [moved]=data.splice(sourceIndex,1);
+ const nextTargetIndex=data.findIndex(item=>item.id===targetId);
+ if(nextTargetIndex<0){
+  data.splice(sourceIndex,0,moved);
+  return false;
+ }
+ data.splice(nextTargetIndex+(insertAfter?1:0),0,moved);
+ save();
+ render();
+ return true;
+}
+function moveItemWithinVisibleCategory(itemId,direction,visibleIds){
+ const item=data.find(entry=>entry.id===itemId);
+ const visibleIndex=visibleIds.indexOf(itemId);
+ if(!item||visibleIndex<0||!visibleIds.length)return false;
+ let targetId=null,insertAfter=false;
+ if(direction==="up"){
+  if(visibleIndex>0)targetId=visibleIds[visibleIndex-1];
+  else targetId=data.find(entry=>entry.cat===item.cat)?.id||null;
+  insertAfter=false;
+ } else if(direction==="down"){
+  if(visibleIndex<visibleIds.length-1)targetId=visibleIds[visibleIndex+1];
+  else targetId=[...data].reverse().find(entry=>entry.cat===item.cat)?.id||null;
+  insertAfter=true;
+ } else return false;
+ if(!targetId||targetId===itemId)return false;
+ const moved=reorderItemRelative(itemId,targetId,insertAfter);
+ if(moved)notify(`${item.name} moved ${direction}`);
+ return moved;
+}
 function render(){
  const cats=[...new Set(data.map(x=>x.cat))].sort((a,b)=>a.localeCompare(b)),oldCat=$("category").value,editCat=$("icat").value;
  $("category").innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");if(cats.includes(oldCat))$("category").value=oldCat;
@@ -1752,10 +1855,14 @@ function render(){
  const groupEntries=[...groups.entries()].sort(([a],[b])=>compareGroupLabels(a,b,groupBy));
  visibleGroupKeys=groupEntries.map(([label])=>JSON.stringify([groupBy,label]));
  const renderItem=item=>{
-  const dragHandle=groupBy==="category"&&sort==="category"
-   ? `<button type="button" class="drag-handle" draggable="true" title="Drag this item up or down within its category." aria-label="Drag ${esc(item.name)} to reorder">⠿</button>`
+  const canReorder=groupBy==="category"&&sort==="category";
+  const categoryItems=data.filter(entry=>entry.cat===item.cat);
+  const isFirstInCategory=categoryItems[0]?.id===item.id;
+  const isLastInCategory=categoryItems[categoryItems.length-1]?.id===item.id;
+  const reorderTools=canReorder
+   ? `<div class="reorder-tools"><button type="button" class="drag-handle" title="Drag this item up or down within its category." aria-label="Drag ${esc(item.name)} to reorder"><span aria-hidden="true">⠿</span></button><div class="move-buttons" role="group" aria-label="Move ${esc(item.name)} within its category"><button type="button" class="mini" data-move-item="${esc(item.id)}" data-move-direction="up" aria-label="Move ${esc(item.name)} up" title="Move up within this category" ${isFirstInCategory?"disabled":""}>↑</button><button type="button" class="mini" data-move-item="${esc(item.id)}" data-move-direction="down" aria-label="Move ${esc(item.name)} down" title="Move down within this category" ${isLastInCategory?"disabled":""}>↓</button></div></div>`
    : `<span class="drag-placeholder" aria-hidden="true"></span>`;
-  return `<article class="item" data-item-id="${esc(item.id)}">${dragHandle}<div><div class="name">${esc(item.name)}</div><div class="meta">${item.suggested?'<span class="suggest">Suggestion</span>':""}${esc(item.priority)}${item.qty?" · Qty: "+esc(item.qty):""}${item.notes?"<br>"+esc(item.notes):""}</div></div><select class="${statusClass(item.status)}" data-status="${esc(item.id)}" aria-label="Status for ${esc(item.name)}">${STATUSES.map(s=>`<option value="${esc(s)}" ${s===item.status?"selected":""}>${esc(s)}</option>`).join("")}</select><div class="costcell"><label for="cost-${esc(item.id)}">Estimated cost (CAD)</label><div class="costinput"><span>$</span><input id="cost-${esc(item.id)}" type="number" min="0" step="10" inputmode="decimal" placeholder="Not set" value="${item.cost!==""&&item.cost!==undefined?esc(item.cost):""}" data-cost="${esc(item.id)}" aria-label="Estimated cost in Canadian dollars for ${esc(item.name)}"></div><div class="costhint">${Number(item.cost)===0?"No new purchase planned / task only":(item.cost!==""&&item.cost!==undefined?"Budget estimate · editable":"Estimate not set")}</div></div><div class="actions2"><button class="mini" data-edit="${esc(item.id)}" aria-label="Edit ${esc(item.name)}">Edit</button><button class="mini" data-remove="${esc(item.id)}" aria-label="Delete ${esc(item.name)}" title="Delete this item from your checklist.">×</button></div></article>`;
+  return `<article class="item" data-item-id="${esc(item.id)}">${reorderTools}<div><div class="name">${esc(item.name)}</div><div class="meta">${item.suggested?'<span class="suggest">Suggestion</span>':""}${esc(item.priority)}${item.qty?" · Qty: "+esc(item.qty):""}${item.notes?"<br>"+esc(item.notes):""}</div></div><select class="${statusClass(item.status)}" data-status="${esc(item.id)}" aria-label="Status for ${esc(item.name)}">${STATUSES.map(s=>`<option value="${esc(s)}" ${s===item.status?"selected":""}>${esc(s)}</option>`).join("")}</select><div class="costcell"><label for="cost-${esc(item.id)}">Estimated cost (CAD)</label><div class="costinput"><span>$</span><input id="cost-${esc(item.id)}" type="number" min="0" step="10" inputmode="decimal" placeholder="Not set" value="${item.cost!==""&&item.cost!==undefined?esc(item.cost):""}" data-cost="${esc(item.id)}" aria-label="Estimated cost in Canadian dollars for ${esc(item.name)}"></div><div class="costhint">${Number(item.cost)===0?"No new purchase planned / task only":(item.cost!==""&&item.cost!==undefined?"Budget estimate · editable":"Estimate not set")}</div></div><div class="actions2"><button class="mini" data-edit="${esc(item.id)}" aria-label="Edit ${esc(item.name)}">Edit</button><button class="mini" data-remove="${esc(item.id)}" aria-label="Delete ${esc(item.name)}" title="Delete this item from your checklist.">×</button></div></article>`;
  };
  $("list").innerHTML=arr.length?groupEntries.map(([label,items],groupIndex)=>{
   const groupKey=JSON.stringify([groupBy,label]),collapsed=collapsedGroups.has(groupKey),itemsId="group-items-"+groupIndex;
@@ -1785,54 +1892,131 @@ function render(){
   }
 });// Keep the field stable while the user is typing. Update the visible totals immediately,
   // but persist to local storage and the cloud only after the field loses focus.
-  // Reorder within the same category. The insertion marker follows the pointer,
-  // so dropping near the top/bottom of a row inserts before/after that row.
-  let draggedId=null;
+  // Pointer Events unify mouse and touch dragging. Touch gestures are disabled only
+  // on the grip itself, so the rest of the page remains normally scrollable.
+  let dragPointerId=null,draggedId=null,dragStarted=false;
+  let dragStartX=0,dragStartY=0,dragPointerX=0,dragPointerY=0;
+  let dragTargetId=null,dragInsertAfter=false,dragAutoScrollFrame=0;
+  const clearDragMarkers=()=>{
+    document.querySelectorAll(".item").forEach(row=>row.classList.remove("dragging","drag-over-before","drag-over-after"));
+    document.querySelectorAll(".drag-handle").forEach(handle=>handle.classList.remove("is-dragging"));
+  };
+  const updateDragTarget=(x,y)=>{
+    dragTargetId=null;
+    dragInsertAfter=false;
+    clearDragMarkers();
+    if(!dragStarted||!draggedId)return;
+    const sourceRow=[...document.querySelectorAll(".item[data-item-id]")].find(row=>row.dataset.itemId===draggedId);
+    const source=data.find(item=>item.id===draggedId);
+    const sourceGroup=sourceRow?.closest(".group-items");
+    if(!source||!sourceGroup)return;
+    const groupRows=[...sourceGroup.querySelectorAll(".item[data-item-id]")];
+    if(!groupRows.length)return;
+    const hit=document.elementFromPoint(x,y);
+    const hitRow=hit?.closest(".item[data-item-id]");
+    let targetRow=null;
+    if(hitRow){
+      if(!sourceGroup.contains(hitRow))return;
+      targetRow=hitRow;
+    } else {
+      if(!$("list").contains(hit))return;
+      const firstRect=groupRows[0].getBoundingClientRect();
+      const lastRect=groupRows[groupRows.length-1].getBoundingClientRect();
+      if(y<firstRect.top){
+        targetRow=groupRows[0];
+        dragInsertAfter=false;
+      } else if(y>lastRect.bottom){
+        targetRow=groupRows[groupRows.length-1];
+        dragInsertAfter=true;
+      } else return;
+    }
+    if(targetRow.dataset.itemId===draggedId)return;
+    const target=data.find(item=>item.id===targetRow.dataset.itemId);
+    if(!target||target.cat!==source.cat)return;
+    if(hitRow){
+      const rect=targetRow.getBoundingClientRect();
+      dragInsertAfter=y>=rect.top+rect.height/2;
+    }
+    dragTargetId=targetRow.dataset.itemId;
+    targetRow.classList.add(dragInsertAfter?"drag-over-after":"drag-over-before");
+  };
+  const autoScrollWhileDragging=()=>{
+    if(dragPointerId===null||!dragStarted)return;
+    const edge=76,maxStep=16;
+    let scrollDelta=0;
+    if(dragPointerY<edge)scrollDelta=-Math.ceil((edge-dragPointerY)/edge*maxStep);
+    else if(dragPointerY>window.innerHeight-edge)scrollDelta=Math.ceil((dragPointerY-(window.innerHeight-edge))/edge*maxStep);
+    if(scrollDelta){
+      window.scrollBy(0,scrollDelta);
+      updateDragTarget(dragPointerX,dragPointerY);
+    }
+    dragAutoScrollFrame=requestAnimationFrame(autoScrollWhileDragging);
+  };
+  const finishPointerDrag=(event,commit)=>{
+    if(dragPointerId===null||(event&&event.pointerId!==dragPointerId))return;
+    if(commit&&dragStarted){
+      dragPointerX=event.clientX;
+      dragPointerY=event.clientY;
+      updateDragTarget(dragPointerX,dragPointerY);
+    }
+    const sourceId=draggedId,targetId=dragTargetId,insertAfter=dragInsertAfter;
+    if(dragAutoScrollFrame)cancelAnimationFrame(dragAutoScrollFrame);
+    dragAutoScrollFrame=0;
+    document.body.classList.remove("reordering");
+    clearDragMarkers();
+    dragPointerId=null;
+    draggedId=null;
+    dragStarted=false;
+    dragTargetId=null;
+    dragInsertAfter=false;
+    if(commit&&sourceId&&targetId)reorderItemRelative(sourceId,targetId,insertAfter);
+  };
   document.querySelectorAll(".drag-handle").forEach(handle=>{
-    handle.ondragstart=event=>{
-      draggedId=handle.closest("[data-item-id]").dataset.itemId;
-      event.dataTransfer.effectAllowed="move";
-      event.dataTransfer.setData("text/plain",draggedId);
-      handle.closest(".item").classList.add("dragging");
+    handle.onpointerdown=event=>{
+      if(dragPointerId!==null||event.isPrimary===false||(event.pointerType==="mouse"&&event.button!==0))return;
+      const row=handle.closest(".item[data-item-id]");
+      if(!row)return;
+      dragPointerId=event.pointerId;
+      draggedId=row.dataset.itemId;
+      dragStartX=dragPointerX=event.clientX;
+      dragStartY=dragPointerY=event.clientY;
+      dragStarted=false;
+      dragTargetId=null;
+      handle.focus({preventScroll:true});
+      try {
+        handle.setPointerCapture(event.pointerId);
+      } catch(error) {
+        dragPointerId=null;
+        draggedId=null;
+        return;
+      }
+      event.preventDefault();
     };
-    handle.ondragend=()=>{
-      document.querySelectorAll(".item").forEach(row=>row.classList.remove("dragging","drag-over-before","drag-over-after"));
-      draggedId=null;
+    handle.onpointermove=event=>{
+      if(event.pointerId!==dragPointerId)return;
+      dragPointerX=event.clientX;
+      dragPointerY=event.clientY;
+      if(!dragStarted&&Math.hypot(event.clientX-dragStartX,event.clientY-dragStartY)<6)return;
+      if(!dragStarted){
+        dragStarted=true;
+        handle.classList.add("is-dragging");
+        handle.closest(".item").classList.add("dragging");
+        document.body.classList.add("reordering");
+        dragAutoScrollFrame=requestAnimationFrame(autoScrollWhileDragging);
+      }
+      event.preventDefault();
+      updateDragTarget(dragPointerX,dragPointerY);
     };
+    handle.onpointerup=event=>finishPointerDrag(event,true);
+    handle.onpointercancel=event=>finishPointerDrag(event,false);
+    handle.onlostpointercapture=event=>finishPointerDrag(event,false);
   });
-  document.querySelectorAll(".item[data-item-id]").forEach(row=>{
-    row.ondragover=event=>{
-      if(sort!=="category"||!draggedId)return;
-      const source=data.find(item=>item.id===draggedId);
-      const target=data.find(item=>item.id===row.dataset.itemId);
-      if(!source||!target||source.cat!==target.cat||source.id===target.id)return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect="move";
-      const rect=row.getBoundingClientRect();
-      const insertAfter=event.clientY>rect.top+rect.height/2;
-      row.classList.toggle("drag-over-before",!insertAfter);
-      row.classList.toggle("drag-over-after",insertAfter);
-    };
-    row.ondragleave=event=>{
-      if(!row.contains(event.relatedTarget))row.classList.remove("drag-over-before","drag-over-after");
-    };
-    row.ondrop=event=>{
-      if(sort!=="category"||!draggedId)return;
-      event.preventDefault();
-      const sourceIndex=data.findIndex(item=>item.id===draggedId);
-      const targetId=row.dataset.itemId;
-      const targetIndex=data.findIndex(item=>item.id===targetId);
-      const source=data[sourceIndex],target=data[targetIndex];
-      if(sourceIndex<0||targetIndex<0||source.cat!==target.cat||source.id===target.id)return;
-      const rect=row.getBoundingClientRect();
-      const insertAfter=event.clientY>rect.top+rect.height/2;
-      const [moved]=data.splice(sourceIndex,1);
-      let insertionIndex=data.findIndex(item=>item.id===targetId);
-      if(insertionIndex<0)return;
-      if(insertAfter)insertionIndex++;
-      data.splice(insertionIndex,0,moved);
-      save();
-      render();
+  // Tap-friendly fallback controls also support keyboard-only reordering.
+  document.querySelectorAll("[data-move-item]").forEach(button=>{
+    button.onclick=()=>{
+      const group=button.closest(".group-items");
+      const visibleIds=group?[...group.querySelectorAll(".item[data-item-id]")].map(row=>row.dataset.itemId):[];
+      moveItemWithinVisibleCategory(button.dataset.moveItem,button.dataset.moveDirection,visibleIds);
     };
   });
   document.querySelectorAll("[data-cost]").forEach(input=>{
