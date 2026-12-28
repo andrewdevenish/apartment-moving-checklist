@@ -28,6 +28,7 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
+  linkWithPopup,
   signOut
 } from "./firebase.js";
 
@@ -154,6 +155,10 @@ function setAuthControls(signedIn) {
   $("signInBtn").classList.toggle("hidden", signedIn);
   $("createAccountBtn").classList.toggle("hidden", signedIn);
   $("googleSignInBtn").classList.toggle("hidden", signedIn);
+  const hasGoogleProvider = Boolean(cloudUser?.providerData?.some(
+    provider => provider.providerId === "google.com"
+  ));
+  $("linkGoogleBtn").classList.toggle("hidden", !signedIn || hasGoogleProvider);
   $("signOutBtn").classList.toggle("hidden", !signedIn);
   $("workspaceControls").classList.toggle("hidden", !signedIn || PREVIEW_MODE);
 }
@@ -550,8 +555,11 @@ async function createSharedWorkspace() {
 async function refreshActiveInvite() {
   currentInviteId = null;
   currentInviteUrl = "";
+  $("inviteLink").value = "";
   $("inviteLinkRow").classList.add("hidden");
+  $("revokeInviteBtn").classList.add("hidden");
   $("inviteMessage").textContent = "";
+  $("inviteActionBtn").textContent = "Create invitation link";
 
   if (!cloudUser || !activeWorkspace.id || activeWorkspace.role !== "owner") return;
 
@@ -579,8 +587,10 @@ async function refreshActiveInvite() {
 
     currentInviteId = inviteId;
     if (invitation.acceptedBy) {
+      $("inviteActionBtn").textContent = "Create new invitation link";
       $("inviteMessage").textContent = "This invitation has been accepted. Create a new link to invite someone else.";
     } else if (invitation.revoked || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      $("inviteActionBtn").textContent = "Create new invitation link";
       $("inviteMessage").textContent = "This invitation is expired or revoked. Create a new link.";
     } else {
       currentInviteUrl = createInviteUrl(activeWorkspace.id, inviteId);
@@ -1440,12 +1450,30 @@ $("googleSignInBtn").onclick = async () => {
     const messages = {
       "auth/popup-closed-by-user": "The Google sign-in window was closed before sign-in finished.",
       "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.",
-      "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
+      "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication.",
+      "auth/account-exists-with-different-credential": "This email already has a planner account using another sign-in method. Sign in with that method, then use Link Google account to connect Google to the same account."
     };
     setCloudStatus(
       "Google sign-in failed",
       messages[error.code] || error.message,
       "Not signed in"
+    );
+  }
+};
+
+$("linkGoogleBtn").onclick = async () => {
+  if (!auth.currentUser) return;
+  try {
+    const provider = new GoogleAuthProvider();
+    await linkWithPopup(auth.currentUser, provider);
+    cloudUser = auth.currentUser;
+    setAuthControls(true);
+    notify("Google sign-in linked to this planner account");
+  } catch (error) {
+    setCloudStatus(
+      "Could not link Google account",
+      error.message,
+      "Account unchanged"
     );
   }
 };
