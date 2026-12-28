@@ -271,10 +271,20 @@
           <input id="iqty" maxlength="60" placeholder="For example: 1, 2 sets, or as needed">
         </div>
 
-        <p class="field full mutedline field-note">
-          Set or change the estimated cost in this item’s row on the checklist.
-          Amounts are in Canadian dollars.
-        </p>
+        <div class="field">
+          <label for="icost">Estimated cost (CAD)</label>
+          <div class="costinput">
+            <span>$</span>
+            <input
+              id="icost"
+              type="number"
+              min="0"
+              step="10"
+              inputmode="decimal"
+              placeholder="Not set"
+            >
+          </div>
+        </div>
 
         <div class="field full">
           <label for="inotes">Notes</label>
