@@ -691,10 +691,10 @@ function setCloudStatus(heading,message,state) {
 function applyPendingCloudItems() {
   if(!pendingCloudItems || cloudWriteInFlight || cloudWriteTimer) return;
   const active=document.activeElement;
-  const list=$("list"),dialog=$("dlg");
-  // Never replace controls while the user is interacting with the checklist
-  // or editing an item. Apply a remote update after focus leaves that area.
-  if((list && active && list.contains(active)) || (dialog && dialog.open)) return;
+  const dialog=$("dlg");
+  // Never replace any focused form control or button. This covers checklist
+  // item controls, filters, search, modal fields, and account inputs.
+  if((active && active.matches("input,select,textarea,button")) || (dialog && dialog.open)) return;
   const next=pendingCloudItems;
   pendingCloudItems=null;
   if(JSON.stringify(next)===JSON.stringify(data)) return;
@@ -1620,8 +1620,7 @@ $("createAccountBtn").onclick=async()=>{try{await createUserWithEmailAndPassword
 $("signOutBtn").onclick=async()=>{if(cloudUnsubscribe){cloudUnsubscribe();cloudUnsubscribe=null;}cloudReady=false;cloudUser=null;await signOut(auth);setAuthControls(false);setCloudStatus("Signed out","This browser will keep its local copy. Sign in again to synchronize.","Local only");};
 setup();initialize();render();setAuthControls(false);
 document.addEventListener("focusout",event=>{
-  const list=$("list"),dialog=$("dlg");
-  if((list&&list.contains(event.target)) || (dialog&&dialog.contains(event.target))){
+  if(event.target && event.target.matches("input,select,textarea,button")){
     setTimeout(applyPendingCloudItems,0);
   }
 });
