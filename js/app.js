@@ -83,7 +83,10 @@ const collapsedGroups = savedGroupPreferences.collapsedGroups;
 let visibleGroupKeys = [];
 
 // -----------------------------------------------------------------------------
-// Firebase cloud synchronilet cloudUser = null;
+// Firebase cloud synchronization
+// -----------------------------------------------------------------------------
+
+let cloudUser = null;
 let cloudUnsubscribe = null;
 let cloudReady = false;
 let cloudWriteTimer = null;
@@ -745,15 +748,7 @@ function queueCloudSave() {
     }
     cloudWritePromise = persistCloudSnapshot();
   }, 450);
-}
- {
-      cloudWriteInFlight = false;
-      applyPendingCloudItems();
-    }
-  }, 450);
-}
-
-// -----------------------------------------------------------------------------
+}// -----------------------------------------------------------------------------
 // Local persistence, notifications, and status styling
 // -----------------------------------------------------------------------------
 
