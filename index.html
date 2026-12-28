@@ -1691,7 +1691,22 @@ function render(){
   render();
  });
  refreshProgress();
- document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{const x=data.find(x=>x.id===sel.dataset.status);if(x){x.status=sel.value;sel.className=statusClass(x.status);save();refreshProgress()}});// Keep the field stable while the user is typing. Update the visible totals immediately,
+ document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));document.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>remove(b.dataset.remove));document.querySelectorAll("[data-status]").forEach(sel=>sel.onchange=()=>{
+  const item=data.find(entry=>entry.id===sel.dataset.status);
+  if(!item)return;
+  item.status=sel.value;
+  sel.className=statusClass(item.status);
+  save();
+  if(groupByMode==="status"||groupByMode==="completion"){
+    const itemId=item.id;
+    collapsedGroups.delete(JSON.stringify([groupByMode,getGroupLabel(item,groupByMode)]));
+    render();
+    const nextSelect=[...document.querySelectorAll("[data-status]")].find(next=>next.dataset.status===itemId);
+    if(nextSelect)nextSelect.focus({preventScroll:true});
+  } else {
+    refreshProgress();
+  }
+});// Keep the field stable while the user is typing. Update the visible totals immediately,
   // but persist to local storage and the cloud only after the field loses focus.
   // Reorder within the same category. The insertion marker follows the pointer,
   // so dropping near the top/bottom of a row inserts before/after that row.
@@ -1756,6 +1771,7 @@ function render(){
       if(item){
         item.cost=input.value===""?"":Math.max(0,Number(input.value)||0);
         save();
+        if(groupByMode==="cost")render();
       }
     };
   });
