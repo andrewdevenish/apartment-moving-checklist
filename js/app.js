@@ -18,6 +18,7 @@ import {
   getDoc,
   setDoc,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -48,6 +49,8 @@ import {
 } from "./costs.js";
 
 import { createDragController } from "./drag.js";
+
+import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
 
 // -----------------------------------------------------------------------------
 // Shared application state and small DOM helpers
@@ -84,10 +87,12 @@ let cloudWriteTimer = null;
 let applyingCloud = false;
 let pendingCloudItems = null;
 let cloudWriteInFlight = false;
+let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
+let baseCloudItems = null;
 
 /** Return the one Firestore document belonging to the signed-in user. */
 function cloudDocument() {
-  return doc(db, "users", cloudUser.uid, "checklist", "current");
+  return activeWorkspaceId ? checklistRef(db, activeWorkspaceId) : doc(db, "users", cloudUser.uid, "checklist", "current");
 }
 
 /** Update the account panel with a heading, explanation, and short state label. */
@@ -98,13 +103,23 @@ function setCloudStatus(heading, message, state) {
 }
 
 /** Show the correct sign-in or sign-out controls for the current account state. */
+function updateWorkspaceControls() {
+  const shared = Boolean(activeWorkspaceId);
+  $("workspaceMode").textContent = shared ? "Shared household planner" : "Personal planner";
+  $("createWorkspaceBtn").classList.toggle("hidden", shared);
+  $("copyInviteBtn").classList.toggle("hidden", !shared);
+  $("usePersonalBtn").classList.toggle("hidden", !shared);
+}
+
 function setAuthControls(signedIn) {
   $("authEmail").classList.toggle("hidden", signedIn);
   $("authPassword").classList.toggle("hidden", signedIn);
   $("signInBtn").classList.toggle("hidden", signedIn);
   $("createAccountBtn").classList.toggle("hidden", signedIn);
   $("googleSignInBtn").classList.toggle("hidden", signedIn);
+  $("workspaceTools").classList.toggle("hidden", !signedIn);
   $("signOutBtn").classList.toggle("hidden", !signedIn);
+  updateWorkspaceControls();
 }
 
 /**
@@ -126,6 +141,7 @@ function applyPendingCloudItems() {
 
   const nextItems = pendingCloudItems;
   pendingCloudItems = null;
+  baseCloudItems = nextItems.map(item => ({ ...item }));
 
   if (JSON.stringify(nextItems) === JSON.stringify(data)) return;
 
@@ -151,6 +167,8 @@ async function connectCloud(user) {
     cloudUnsubscribe();
     cloudUnsubscribe = null;
   }
+  pendingCloudItems = null;
+  baseCloudItems = null;
 
   setAuthControls(true);
   setCloudStatus(
@@ -159,9 +177,16 @@ async function connectCloud(user) {
     "Connecting…"
   );
 
-  const reference = cloudDocument();
-
   try {
+    if (activeWorkspaceId) {
+      const membership = await getDoc(memberRef(db, activeWorkspaceId, user.uid));
+      if (!membership.exists()) {
+        activeWorkspaceId = null;
+        localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+        updateWorkspaceControls();
+      }
+    }
+    const reference = cloudDocument();
     const firstSnapshot = await getDoc(reference);
 
     if (!firstSnapshot.exists()) {
@@ -173,18 +198,16 @@ async function connectCloud(user) {
         schemaVersion: 1
       });
 
+      baseCloudItems = data.map(item => ({ ...item }));
       cloudReady = true;
-      setCloudStatus(
-        "Cloud sync is on",
-        "This device initialized your cloud checklist. Open this same website and sign in on your other device.",
-        "Synced"
-      );
+      setCloudStatus(activeWorkspaceId ? "Shared planner is ready" : "Cloud sync is on", activeWorkspaceId ? "This household checklist is shared with its members." : "Your personal cloud checklist is ready.", "Synced");
     } else {
       const remoteItems = firstSnapshot.data().items;
 
       if (Array.isArray(remoteItems)) {
         applyingCloud = true;
         data = remoteItems.map(normalizeItem);
+        baseCloudItems = data.map(item => ({ ...item }));
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
         render();
         applyingCloud = false;
@@ -216,6 +239,8 @@ async function connectCloud(user) {
         if (remoteJson !== localJson && !snapshot.metadata.hasPendingWrites) {
           pendingCloudItems = normalizedRemote;
           applyPendingCloudItems();
+        } else if (!snapshot.metadata.hasPendingWrites) {
+          baseCloudItems = normalizedRemote.map(item => ({ ...item }));
         }
       },
       error => {
@@ -225,6 +250,13 @@ async function connectCloud(user) {
   } catch (error) {
     cloudReady = false;
     setCloudStatus("Could not connect to cloud", error.message, "Not syncing");
+  }
+}
+
+/** Finish any queued write before changing which cloud document is active. */
+async function waitForCloudSave() {
+  while (cloudWriteTimer || cloudWriteInFlight) {
+    await new Promise(resolve => setTimeout(resolve, 60));
   }
 }
 
@@ -245,21 +277,28 @@ function queueCloudSave() {
     try {
       cloudWriteInFlight = true;
 
-      await setDoc(cloudDocument(), {
-        items: data,
-        updatedAt: serverTimestamp(),
-        schemaVersion: 1
-      });
-
-      // A successful local write supersedes any older remote snapshot that
-      // was deferred while the user was editing this device's checklist.
+      if (activeWorkspaceId) {
+        // Merge local edits against the latest server version in a transaction.
+        const mergedItems = await runTransaction(db, async transaction => {
+          const latest = await transaction.get(cloudDocument());
+          const remoteItems = latest.exists() && Array.isArray(latest.data().items) ? latest.data().items.map(normalizeItem) : [];
+          const merged = mergeItems(baseCloudItems || [], data, remoteItems);
+          transaction.set(cloudDocument(), { items: merged, updatedAt: serverTimestamp(), schemaVersion: 1 });
+          return merged;
+        });
+        baseCloudItems = mergedItems.map(item => ({ ...item }));
+        if (JSON.stringify(mergedItems) !== JSON.stringify(data)) {
+          data = mergedItems;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          render();
+        }
+      } else {
+        await setDoc(cloudDocument(), { items: data, updatedAt: serverTimestamp(), schemaVersion: 1 });
+        baseCloudItems = data.map(item => ({ ...item }));
+      }
       pendingCloudItems = null;
 
-      setCloudStatus(
-        "Cloud sync is on",
-        "Your changes are saved and available on your other devices.",
-        "Synced"
-      );
+      setCloudStatus(activeWorkspaceId ? "Shared planner is synced" : "Cloud sync is on", activeWorkspaceId ? "Your changes are saved and visible to household members." : "Your changes are saved and available on your other devices.", "Synced");
     } catch (error) {
       setCloudStatus(
         "Cloud save failed",
@@ -988,6 +1027,61 @@ $("createAccountBtn").onclick = async () => {
   }
 };
 
+$("createWorkspaceBtn").onclick = async () => {
+  if (!cloudUser || !cloudReady) return notify("Wait for your personal checklist to finish loading first.");
+  if (!confirm("Create a separate shared planner using a copy of your current checklist? Your personal checklist will remain unchanged.")) return;
+  try {
+    await waitForCloudSave();
+    const id = await createHousehold(db, cloudUser, data);
+    activeWorkspaceId = id;
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+    updateWorkspaceControls();
+    await connectCloud(cloudUser);
+    notify("Shared household planner created.");
+  } catch (error) { setCloudStatus("Could not create shared planner", error.message, "Not created"); }
+};
+
+$("copyInviteBtn").onclick = async () => {
+  if (!cloudUser || !activeWorkspaceId) return;
+  try {
+    const token = await createInvite(db, cloudUser, activeWorkspaceId);
+    const link = location.origin + location.pathname + "#join=" + token;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(link);
+      notify("Seven-day invitation link copied. Send it to your roommate.");
+    } else {
+      prompt("Copy this seven-day invitation link and send it to your roommate:", link);
+    }
+  } catch (error) { setCloudStatus("Could not create invitation", error.message, "Try again"); }
+};
+
+$("joinWorkspaceBtn").onclick = async () => {
+  if (!cloudUser) return notify("Sign in first, then join using the invitation link.");
+  const raw = $("inviteLink").value.trim() || location.hash;
+  const match = raw.match(/(?:#|[?&])join=([a-f0-9]{64})/i);
+  const token = match ? match[1] : raw;
+  try {
+    await waitForCloudSave();
+    const id = await acceptInvite(db, cloudUser, token);
+    activeWorkspaceId = id;
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+    $("inviteLink").value = "";
+    history.replaceState(null, "", location.pathname + location.search);
+    updateWorkspaceControls();
+    await connectCloud(cloudUser);
+    notify("You joined the shared household planner.");
+  } catch (error) { setCloudStatus("Could not join shared planner", error.message, "Not joined"); }
+};
+
+$("usePersonalBtn").onclick = async () => {
+  if (!cloudUser) return;
+  await waitForCloudSave();
+  activeWorkspaceId = null;
+  localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+  updateWorkspaceControls();
+  await connectCloud(cloudUser);
+};
+
 $("signOutBtn").onclick = async () => {
   if (cloudUnsubscribe) {
     cloudUnsubscribe();
@@ -996,6 +1090,7 @@ $("signOutBtn").onclick = async () => {
 
   cloudReady = false;
   cloudUser = null;
+  baseCloudItems = null;
   await signOut(auth);
 
   setAuthControls(false);
@@ -1027,14 +1122,27 @@ if (PREVIEW_MODE) {
     }
   });
 
-  onAuthStateChanged(auth, user => {
+  onAuthStateChanged(auth, async user => {
     if (user) {
-      connectCloud(user);
+      const inviteMatch = location.hash.match(/^#join=([a-f0-9]{64})$/i);
+      if (inviteMatch) {
+        try {
+          const id = await acceptInvite(db, user, inviteMatch[1]);
+          activeWorkspaceId = id;
+          localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+          history.replaceState(null, "", location.pathname + location.search);
+          updateWorkspaceControls();
+        } catch (error) {
+          setCloudStatus("Invitation could not be accepted", error.message, "Not joined");
+        }
+      }
+      await connectCloud(user);
       return;
     }
 
     cloudUser = null;
     cloudReady = false;
+    baseCloudItems = null;
     setAuthControls(false);
 
     if (!$("cloudHeading").textContent.startsWith("Signed out")) {

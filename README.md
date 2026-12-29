@@ -61,3 +61,16 @@ and `schemaVersion` fields. This refactor changes organization, not the data mod
 - Be careful when testing sign-in or cloud writes: the production Firebase
   project is separate from the static GitHub Pages files.
 - Export a JSON backup before substantial checklist or synchronization changes.
+
+
+## Shared household planner
+
+The app supports separate personal checklists and an optional shared household checklist. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
+
+Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The personal checklist path remains unchanged.
+
+### Firestore security rules
+
+Paste the contents of firestore.rules into Firebase Console, under Firestore Database → Rules, and publish. The rules preserve per-user access to existing personal checklists and restrict household documents to signed-in members. Do not replace the rules with public read/write access.
+
+A household invitation expires after seven days. A person must sign in before joining. The invitation token is private and should only be sent to the intended roommate.

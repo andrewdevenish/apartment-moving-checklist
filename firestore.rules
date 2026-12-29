@@ -1,0 +1,68 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isHouseholdMember(householdId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
+    }
+
+    // Existing personal checklist permissions remain unchanged.
+    match /users/{userId}/checklist/{documentId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+
+    match /households/{householdId} {
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'createdAt', 'schemaVersion']);
+      allow read: if isHouseholdMember(householdId);
+      allow update, delete: if false;
+
+      match /members/{memberUid} {
+        // A user may inspect their own membership record before accepting again.
+        allow read: if signedIn() && (request.auth.uid == memberUid || isHouseholdMember(householdId));
+
+        allow create: if signedIn()
+          && request.auth.uid == memberUid
+          && (
+            (
+              get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+              && request.resource.data.role == 'owner'
+            )
+            ||
+            (
+              request.resource.data.role == 'member'
+              && request.resource.data.inviteToken is string
+              && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken))
+              && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
+              && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.expiresAt > request.time
+            )
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /checklist/{documentId} {
+        allow read, write: if isHouseholdMember(householdId);
+      }
+    }
+
+    match /householdInvites/{token} {
+      // Invitation IDs have 256 bits of randomness; listing is never allowed.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.workspaceId is string
+        && isHouseholdMember(request.resource.data.workspaceId)
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.keys().hasOnly(['workspaceId', 'createdBy', 'createdAt', 'expiresAt']);
+      allow update, delete: if false;
+    }
+  }
+}

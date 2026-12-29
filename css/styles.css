@@ -948,3 +948,12 @@ dialog::backdrop {
     break-inside:avoid
   }
 }
+
+
+/* Shared household planner controls. */
+.workspace-tools{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.workspace-mode{color:var(--blue);font-size:13px;font-weight:800;margin-bottom:8px}
+.workspace-actions,.workspace-join{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.workspace-join{margin-top:8px}
+.workspace-join .cloud-auth-input{flex:1 1 260px}
+@media(max-width:650px){.workspace-actions .btn,.workspace-join .btn{flex:1 1 100%}}
