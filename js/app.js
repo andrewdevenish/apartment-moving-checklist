@@ -754,6 +754,15 @@ function render() {
                   <span class="group-chevron" aria-hidden="true">${collapsed ? "▸" : "▾"}</span>
                   ${escapeHtml(label)}
                 </button>
+                ${selectedGroupMode === "category" ? `
+                  <button
+                    type="button"
+                    class="category-delete"
+                    data-delete-category="${escapeHtml(label)}"
+                    aria-label="Delete category ${escapeHtml(label)}"
+                    title="Delete this category and all its items"
+                  ><span aria-hidden="true">&#128465;</span></button>
+                ` : ""}
               </h2>
               <span>${items.length} item${items.length === 1 ? "" : "s"}</span>
             </div>
@@ -778,6 +787,26 @@ function render() {
 
       saveCurrentGroupPreferences();
       render();
+    };
+  });
+
+  document.querySelectorAll("[data-delete-category]").forEach(button => {
+    button.onclick = () => {
+      const category = button.dataset.deleteCategory;
+      const categoryItems = data.filter(item => item.cat === category);
+      if (!categoryItems.length) return;
+
+      const confirmed = window.confirm(
+        `Delete the "${category}" category and all ${categoryItems.length} item${categoryItems.length === 1 ? "" : "s"} in it? This cannot be undone.`
+      );
+      if (!confirmed) return;
+
+      data = data.filter(item => item.cat !== category);
+      collapsedGroups.delete(JSON.stringify(["category", category]));
+      if ($("category").value === category) $("category").value = "";
+      save();
+      render();
+      notify(`Deleted category "${category}".`);
     };
   });
 
