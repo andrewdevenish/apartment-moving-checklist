@@ -104,7 +104,7 @@ body > #add.floating-add {
   visibility:visible !important;
   opacity:1 !important;
   top:16px !important;
-  right:16px !important;
+  right:32px !important; /* Increased from 16px to clear desktop scrollbars */
   z-index:2147483647 !important;
   margin:0 !important;
   box-shadow:0 6px 20px rgba(0,0,0,.35);
