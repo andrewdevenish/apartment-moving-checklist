@@ -1180,6 +1180,7 @@ $("linkGoogleBtn").onclick = async () => {
     setCloudStatus("Google account linked",
       "You can now sign in to this same checklist account with either your email and password or Google.",
       "Linked");
+    $("linkGoogleBtn").classList.add("hidden");
     setAuthControls(true);
     notify("Google sign-in is now linked to this account.");
   } catch (error) {
