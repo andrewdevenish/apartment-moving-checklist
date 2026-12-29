@@ -167,6 +167,8 @@ async function connectCloud(user) {
     cloudUnsubscribe();
     cloudUnsubscribe = null;
   }
+  pendingCloudItems = null;
+  baseCloudItems = null;
 
   setAuthControls(true);
   setCloudStatus(
