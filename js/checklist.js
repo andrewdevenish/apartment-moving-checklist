@@ -217,12 +217,6 @@ function createStarterItem(row, index) {
 }
 
 /**
- * Load the user's saved checklist, preserving existing entries and IDs.
- *
- * Missing starter tasks are appended to an older saved checklist. This allows
- * the starter list to improve over time without replacing the user's edits.
- */
-/**
  * Load a checklist without mixing public starter content into saved data.
  *
  * A genuinely new browser receives the general starter list. Existing browser
