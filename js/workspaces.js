@@ -75,9 +75,6 @@ export async function acceptInvite(db, user, token) {
     throw new Error("This invitation has expired or is invalid.");
   }
 
-  const household = await getDoc(householdRef(db, invite.workspaceId));
-  if (!household.exists()) throw new Error("The shared planner no longer exists.");
-
   const membership = await getDoc(memberRef(db, invite.workspaceId, user.uid));
   if (!membership.exists()) {
     await setDoc(memberRef(db, invite.workspaceId, user.uid), {
