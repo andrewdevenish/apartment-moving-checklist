@@ -32,7 +32,6 @@
       <div class="actions" aria-label="Checklist actions">
         <button class="btn" id="export" type="button">Export backup</button>
         <button class="btn" id="import" type="button">Import backup</button>
-        <button class="btn" id="print" type="button">Print</button>
         <input id="file" type="file" accept="application/json" hidden>
       </div>
     </header>
@@ -57,6 +56,9 @@
         </div>
       </div>
 
+      <details class="cloud-details">
+        <summary>Account &amp; sharing</summary>
+        <div class="cloud-details-content">
       <form class="cloud-auth-form" id="authForm">
         <input
           class="cloud-auth-input"
@@ -101,6 +103,8 @@
       <div class="small cloud-note">
         Personal checklists are private to each account. Shared checklists can be joined by invitation. Export backup provides an additional safety copy.
       </div>
+        </div>
+      </details>
     </section>
 
     <!-- The two headline cost totals are kept separate for clarity. -->
