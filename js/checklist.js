@@ -24,6 +24,8 @@ export const STATUSES = [
   "Done / arranged",
   "Packed",
   "Have it / bringing",
+  "Household has it / provided",
+  "Confirm with household",
   "Roommate has it / provided",
   "In progress",
   "Need to buy",
