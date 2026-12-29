@@ -25,6 +25,7 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
+  linkWithPopup,
   signOut
 } from "./firebase.js";
 
@@ -89,7 +90,80 @@ let pendingCloudItems = null;
 let cloudWriteInFlight = false;
 let cloudSignOutInProgress = false;
 let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
+let workspaceEntries = [];
 let baseCloudItems = null;
+
+/** Private per-user index containing the names and IDs of shared checklist tabs. */
+function workspaceIndexRef(uid) {
+  return doc(db, "users", uid, "workspaces", "index");
+}
+
+/** Add or update a shared checklist in the signed-in user's tab index. */
+async function saveWorkspaceEntry(user, id, name) {
+  const reference = workspaceIndexRef(user.uid);
+  const snapshot = await getDoc(reference);
+  const existing = snapshot.exists() && Array.isArray(snapshot.data().workspaces)
+    ? snapshot.data().workspaces : [];
+  const entries = existing.filter(entry => entry && entry.id !== id);
+  entries.push({ id, name: String(name || "Shared checklist").trim().slice(0, 60) });
+  await setDoc(reference, { workspaces: entries, updatedAt: serverTimestamp() });
+  workspaceEntries = entries;
+}
+
+/** Load available shared tabs and migrate the previously selected legacy workspace. */
+async function loadWorkspaceEntries(user) {
+  const snapshot = await getDoc(workspaceIndexRef(user.uid));
+  workspaceEntries = snapshot.exists() && Array.isArray(snapshot.data().workspaces)
+    ? snapshot.data().workspaces.filter(entry => entry && typeof entry.id === "string") : [];
+  if (activeWorkspaceId && !workspaceEntries.some(entry => entry.id === activeWorkspaceId)) {
+    const household = await getDoc(doc(db, "households", activeWorkspaceId));
+    if (household.exists()) {
+      await saveWorkspaceEntry(user, activeWorkspaceId, household.data().name || "Shared checklist");
+    }
+  }
+  renderWorkspaceTabs();
+}
+
+/** Draw Personal and each named shared checklist as separate tabs. */
+function renderWorkspaceTabs() {
+  const tabs = $("workspaceTabs");
+  if (!cloudUser) {
+    tabs.classList.add("hidden");
+    tabs.innerHTML = "";
+    return;
+  }
+  const entries = [{ id: "", name: "Personal", kind: "personal" }]
+    .concat(workspaceEntries.map(entry => ({
+      id: entry.id, name: entry.name || "Shared checklist", kind: "shared"
+    })));
+  tabs.innerHTML = entries.map(entry =>
+    '<button class="workspace-tab" type="button" role="tab" data-kind="' + entry.kind +
+    '" data-workspace-id="' + escapeHtml(entry.id) + '" aria-selected="' +
+    String((activeWorkspaceId || "") === entry.id) + '" title="' +
+    escapeHtml(entry.kind === "personal" ? "Your private personal checklist" : "Shared checklist: " + entry.name) +
+    '"><span class="workspace-tab-label">' + escapeHtml(entry.name) + '</span></button>'
+  ).join("");
+  tabs.classList.remove("hidden");
+  tabs.querySelectorAll("[data-workspace-id]").forEach(button => {
+    button.onclick = () => switchWorkspace(button.dataset.workspaceId || null);
+  });
+}
+
+/** Flush pending saves before changing which independent cloud checklist is active. */
+async function switchWorkspace(workspaceId) {
+  if (!cloudUser || workspaceId === activeWorkspaceId) return;
+  try {
+    await waitForCloudSave();
+    activeWorkspaceId = workspaceId;
+    if (activeWorkspaceId) localStorage.setItem(WORKSPACE_STORAGE_KEY, activeWorkspaceId);
+    else localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    renderWorkspaceTabs();
+    updateWorkspaceControls();
+    await connectCloud(cloudUser);
+  } catch (error) {
+    notify("Could not switch checklists: " + error.message);
+  }
+}
 
 /** Return the one Firestore document belonging to the signed-in user. */
 function cloudDocument() {
@@ -106,10 +180,14 @@ function setCloudStatus(heading, message, state) {
 /** Show the correct sign-in or sign-out controls for the current account state. */
 function updateWorkspaceControls() {
   const shared = Boolean(activeWorkspaceId);
-  $("workspaceMode").textContent = shared ? "Shared household planner" : "Personal planner";
-  $("createWorkspaceBtn").classList.toggle("hidden", shared);
+  const current = workspaceEntries.find(entry => entry.id === activeWorkspaceId);
+  $("workspaceMode").textContent = shared
+    ? "Shared checklist · " + (current?.name || "Shared checklist")
+    : "Personal checklist · private to your account";
   $("copyInviteBtn").classList.toggle("hidden", !shared);
-  $("usePersonalBtn").classList.toggle("hidden", !shared);
+  $("linkGoogleBtn").classList.toggle("hidden",
+    Boolean(cloudUser?.providerData?.some(provider => provider.providerId === "google.com")));
+  renderWorkspaceTabs();
 }
 
 function setAuthControls(signedIn) {
@@ -184,9 +262,10 @@ async function connectCloud(user) {
       if (!membership.exists()) {
         activeWorkspaceId = null;
         localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-        updateWorkspaceControls();
       }
     }
+    await loadWorkspaceEntries(user);
+    updateWorkspaceControls();
     const reference = cloudDocument();
     const firstSnapshot = await getDoc(reference);
 
@@ -1041,17 +1120,22 @@ $("createAccountBtn").onclick = async () => {
 };
 
 $("createWorkspaceBtn").onclick = async () => {
-  if (!cloudUser || !cloudReady) return notify("Wait for your personal checklist to finish loading first.");
-  if (!confirm("Create a separate shared planner using a copy of your current checklist? Your personal checklist will remain unchanged.")) return;
+  if (!cloudUser || !cloudReady) return notify("Wait for your current checklist to finish loading first.");
+  const enteredName = prompt("Name this shared checklist:", "Moving household");
+  if (enteredName === null) return;
+  const name = enteredName.trim().slice(0, 60);
+  if (!name) return notify("Enter a name for the shared checklist.");
+  if (!confirm("Create “" + name + "” as a separate shared checklist using a copy of the checklist you are viewing? The original will remain unchanged.")) return;
   try {
     await waitForCloudSave();
-    const id = await createHousehold(db, cloudUser, data);
+    const id = await createHousehold(db, cloudUser, data, name);
+    await saveWorkspaceEntry(cloudUser, id, name);
     activeWorkspaceId = id;
     localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
     updateWorkspaceControls();
     await connectCloud(cloudUser);
-    notify("Shared household planner created.");
-  } catch (error) { setCloudStatus("Could not create shared planner", error.message, "Not created"); }
+    notify("“" + name + "” created. Your other checklists remain separate.");
+  } catch (error) { setCloudStatus("Could not create shared checklist", error.message, "Not created"); }
 };
 
 $("copyInviteBtn").onclick = async () => {
@@ -1076,6 +1160,8 @@ $("joinWorkspaceBtn").onclick = async () => {
   try {
     await waitForCloudSave();
     const id = await acceptInvite(db, cloudUser, token);
+    const household = await getDoc(doc(db, "households", id));
+    await saveWorkspaceEntry(cloudUser, id, household.exists() ? household.data().name : "Shared checklist");
     activeWorkspaceId = id;
     localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
     $("inviteLink").value = "";
@@ -1086,13 +1172,28 @@ $("joinWorkspaceBtn").onclick = async () => {
   } catch (error) { setCloudStatus("Could not join shared planner", error.message, "Not joined"); }
 };
 
-$("usePersonalBtn").onclick = async () => {
-  if (!cloudUser) return;
-  await waitForCloudSave();
-  activeWorkspaceId = null;
-  localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-  updateWorkspaceControls();
-  await connectCloud(cloudUser);
+$("usePersonalBtn").onclick = () => switchWorkspace(null);
+
+/** Link Google to the current Firebase user; this does not create a second account. */
+$("linkGoogleBtn").onclick = async () => {
+  if (!auth.currentUser) return notify("Sign in to your existing account first.");
+  try {
+    await linkWithPopup(auth.currentUser, new GoogleAuthProvider());
+    setCloudStatus("Google account linked",
+      "You can now sign in to this same checklist account with either your email and password or Google.",
+      "Linked");
+    setAuthControls(true);
+    notify("Google sign-in is now linked to this account.");
+  } catch (error) {
+    const messages = {
+      "auth/credential-already-in-use": "That Google account is already connected to a different account on this site. Nothing has been merged or changed. Do not create or delete accounts; ask for help before attempting any account migration.",
+      "auth/email-already-in-use": "That Google email is already associated with another account on this site. No account data was changed.",
+      "auth/popup-closed-by-user": "The Google sign-in window was closed before linking finished.",
+      "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again.",
+      "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
+    };
+    setCloudStatus("Google account was not linked", messages[error.code] || error.message, "Not linked");
+  }
 };
 
 $("signOutBtn").onclick = async () => {
@@ -1169,6 +1270,8 @@ if (PREVIEW_MODE) {
           }
 
           const id = await acceptInvite(db, user, inviteMatch[1]);
+          const household = await getDoc(doc(db, "households", id));
+          await saveWorkspaceEntry(user, id, household.exists() ? household.data().name : "Shared checklist");
           activeWorkspaceId = id;
           localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
           history.replaceState(null, "", location.pathname + location.search);
