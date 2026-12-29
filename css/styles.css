@@ -245,7 +245,7 @@ body > #add.floating-add:focus-visible {
 /* 4. Search, filters, and grouping controls */
 .toolbar {
   display:grid;
-  grid-template-columns:minmax(190px,1.7fr) repeat(3,minmax(140px,1fr)) auto;
+  grid-template-columns:minmax(190px,1.7fr) repeat(3,minmax(140px,1fr));
   gap:9px;
   margin:16px 0 9px
 }
@@ -257,9 +257,6 @@ body > #add.floating-add:focus-visible {
   background:white;
   color:var(--ink);
   font:inherit
-}
-.toolbar button {
-  white-space:nowrap
 }
 .group-tools {
   display:flex;
