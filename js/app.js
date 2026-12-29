@@ -813,8 +813,20 @@ function removeItem(itemId) {
 $("form").onsubmit = event => {
   event.preventDefault();
 
-  const name = $("iname").value.trim();
-  const category = $("icat").value.trim();
+  const nameInput = $("iname");
+  const categoryInput = $("icat");
+  const costInput = $("icost");
+  const name = nameInput.value.trim();
+  const category = categoryInput.value.trim();
+
+  // The cost field keeps a $10 spinner step but accepts manually typed cents.
+  // Validate required fields explicitly and ignore only the number field's
+  // stepMismatch; malformed or negative amounts are still rejected.
+  if (!nameInput.reportValidity() || !categoryInput.reportValidity()) return;
+  if (costInput.validity.badInput || costInput.validity.rangeUnderflow) {
+    costInput.reportValidity();
+    return;
+  }
 
   if (!name || !category) return;
 
