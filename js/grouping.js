@@ -9,6 +9,7 @@ import { STATUSES } from "./checklist.js";
 
 export const RESOLVED_STATUSES = [
   "Have it / bringing",
+  "Household has it / provided",
   "Roommate has it / provided",
   "Done / arranged",
   "Packed",
