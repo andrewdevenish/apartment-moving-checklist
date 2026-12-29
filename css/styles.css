@@ -311,12 +311,46 @@ body > #add.floating-add:focus-visible {
   margin:0 2px 8px
 }
 .grouphead h2 {
+  display:flex;
+  align-items:center;
+  gap:7px;
   font-size:17px;
   margin:0;
   color:var(--brand-highlight);
   font-weight:850;
   letter-spacing:.005em;
   text-shadow:0 1px 10px rgba(0,12,28,.55)
+}
+.category-delete {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:23px;
+  height:23px;
+  padding:0;
+  border:0;
+  border-radius:5px;
+  background:transparent;
+  color:#ff7777;
+  font-size:17px;
+  line-height:1;
+  cursor:pointer;
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .12s ease,background-color .12s ease
+}
+.grouphead h2:hover .category-delete,
+.category-delete:focus-visible {
+  opacity:1;
+  visibility:visible
+}
+.category-delete:hover {
+  background:rgba(255,95,95,.16);
+  color:#ff4545
+}
+.category-delete:focus-visible {
+  outline:2px solid #ff7777;
+  outline-offset:2px
 }
 .grouphead span {
   font-size:12px;
