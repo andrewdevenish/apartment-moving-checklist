@@ -761,7 +761,12 @@ function render() {
                     data-delete-category="${escapeHtml(label)}"
                     aria-label="Delete category ${escapeHtml(label)}"
                     title="Delete this category and all its items"
-                  ><span aria-hidden="true">&#128465;</span></button>
+                  ><svg class="category-delete-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <path d="M4 7h16" />
+  <path d="M10 11v6M14 11v6" />
+  <path d="M5.5 7l1 14h11l1-14M9 7V4h6v3" />
+  <path d="M3 7h18" />
+</svg></button>
                 ` : ""}
               </h2>
               <span>${items.length} item${items.length === 1 ? "" : "s"}</span>
