@@ -251,6 +251,13 @@ async function connectCloud(user) {
   }
 }
 
+/** Finish any queued write before changing which cloud document is active. */
+async function waitForCloudSave() {
+  while (cloudWriteTimer || cloudWriteInFlight) {
+    await new Promise(resolve => setTimeout(resolve, 60));
+  }
+}
+
 /** Debounce local edits before writing the latest complete checklist to Firestore. */
 function queueCloudSave() {
   if (PREVIEW_MODE || !cloudUser || !cloudReady || applyingCloud) return;
@@ -1022,6 +1029,7 @@ $("createWorkspaceBtn").onclick = async () => {
   if (!cloudUser || !cloudReady) return notify("Wait for your personal checklist to finish loading first.");
   if (!confirm("Create a separate shared planner using a copy of your current checklist? Your personal checklist will remain unchanged.")) return;
   try {
+    await waitForCloudSave();
     const id = await createHousehold(db, cloudUser, data);
     activeWorkspaceId = id;
     localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
@@ -1046,6 +1054,7 @@ $("joinWorkspaceBtn").onclick = async () => {
   const match = raw.match(/(?:#|[?&])join=([a-f0-9]{64})/i);
   const token = match ? match[1] : raw;
   try {
+    await waitForCloudSave();
     const id = await acceptInvite(db, cloudUser, token);
     activeWorkspaceId = id;
     localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
@@ -1059,6 +1068,7 @@ $("joinWorkspaceBtn").onclick = async () => {
 
 $("usePersonalBtn").onclick = async () => {
   if (!cloudUser) return;
+  await waitForCloudSave();
   activeWorkspaceId = null;
   localStorage.removeItem(WORKSPACE_STORAGE_KEY);
   updateWorkspaceControls();
