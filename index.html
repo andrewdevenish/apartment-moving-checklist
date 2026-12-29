@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1e39">
-  <meta name="description" content="A practical apartment moving checklist for planning what to bring, buy, prepare, and confirm.">
+  <meta name="description" content="A practical apartment moving checklist for planning, packing, moving, and setting up a new home.">
 
   <title>Apartment Moving Checklist</title>
 
@@ -38,8 +38,7 @@
     </header>
 
     <p class="sub site-sub">
-      A practical bring / buy / confirm plan built around the belongings and decisions
-      you have already identified.
+      A practical checklist for organizing a move, from planning and packing to setting up a new home.
     </p>
 
     <!-- Account controls and the current cloud-sync state. -->
@@ -91,17 +90,16 @@
         <div class="workspace-actions">
           <button class="btn" id="createWorkspaceBtn" type="button">＋ New shared checklist</button>
           <button class="btn" id="linkGoogleBtn" type="button">Link Google account</button>
-          <button class="btn" id="copyInviteBtn" type="button">Copy roommate invitation</button>
+          <button class="btn" id="copyInviteBtn" type="button">Copy invitation link</button>
         </div>
         <div class="workspace-join">
-          <input class="cloud-auth-input" id="inviteLink" type="text" placeholder="Paste a roommate invitation link or code" aria-label="Invitation link or code">
-          <button class="btn" id="joinWorkspaceBtn" type="button">Join shared planner</button>
+          <input class="cloud-auth-input" id="inviteLink" type="text" placeholder="Paste an invitation link or code" aria-label="Invitation link or code">
+          <button class="btn" id="joinWorkspaceBtn" type="button">Join shared checklist</button>
         </div>
       </div>
 
       <div class="small cloud-note">
-        Your personal checklist stays private. Shared planners can be joined by invitation. Keep using Export backup
-        as an extra safety copy.
+        Personal checklists are private to each account. Shared checklists can be joined by invitation. Export backup provides an additional safety copy.
       </div>
     </section>
 
@@ -130,7 +128,7 @@
       </div>
       <div class="stat">
         <div class="num" id="have">0</div>
-        <div class="small">YOU HAVE / BRINGING</div>
+        <div class="small">HAVE / BRINGING</div>
       </div>
       <div class="stat">
         <div class="num" id="buy">0</div>
@@ -184,9 +182,9 @@
         class="btn"
         id="suggestions"
         type="button"
-        title="Show or hide items marked as assistant suggestions."
-        aria-label="Show or hide assistant suggestions"
-      >Hide suggestions</button>
+        title="Show or hide optional starter suggestions."
+        aria-label="Show or hide optional starter suggestions"
+      >Hide optional suggestions</button>
     </section>
 
     <section class="group-tools" aria-label="Checklist grouping">
