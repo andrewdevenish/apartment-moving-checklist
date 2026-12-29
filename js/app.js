@@ -1176,7 +1176,8 @@ $("joinWorkspaceBtn").onclick = async () => {
 $("linkGoogleBtn").onclick = async () => {
   if (!auth.currentUser) return notify("Sign in to your existing account first.");
   try {
-    await linkWithPopup(auth.currentUser, new GoogleAuthProvider());
+    const linkedAccount = await linkWithPopup(auth.currentUser, new GoogleAuthProvider());
+    cloudUser = linkedAccount.user;
     setCloudStatus("Google account linked",
       "You can now sign in to this same checklist account with either your email and password or Google.",
       "Linked");
