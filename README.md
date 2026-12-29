@@ -65,7 +65,7 @@ and `schemaVersion` fields. This refactor changes organization, not the data mod
 
 ## Shared household planner
 
-The app supports separate personal checklists and an optional shared household checklist. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
+The app opens with a general-purpose moving checklist for new visitors. Existing saved personal checklists are preserved and are never replaced by the public starter list. The app supports separate personal checklists and optional shared household checklists. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
 
 Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The personal checklist path remains unchanged. Each user's shared-tab index is stored at `users/{userId}/workspaces/index`; it contains shared checklist IDs and display names only. Household checklist data remains in each household's own checklist document.
 
