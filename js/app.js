@@ -1083,6 +1083,11 @@ $("usePersonalBtn").onclick = async () => {
 };
 
 $("signOutBtn").onclick = async () => {
+  // Finish any debounced checklist save while the original account and
+  // workspace are still active. Otherwise a delayed save could run after
+  // sign-out and target a later account.
+  await waitForCloudSave();
+
   if (cloudUnsubscribe) {
     cloudUnsubscribe();
     cloudUnsubscribe = null;
@@ -1127,6 +1132,22 @@ if (PREVIEW_MODE) {
       const inviteMatch = location.hash.match(/^#join=([a-f0-9]{64})$/i);
       if (inviteMatch) {
         try {
+          // A first-time roommate may arrive through an invitation before ever
+          // creating a personal cloud checklist. Save this browser's local
+          // personal list first so switching back later cannot seed the
+          // personal planner with the shared household list.
+          if (!activeWorkspaceId) {
+            const personalReference = doc(db, "users", user.uid, "checklist", "current");
+            const personalSnapshot = await getDoc(personalReference);
+            if (!personalSnapshot.exists()) {
+              await setDoc(personalReference, {
+                items: data.map(item => ({ ...item })),
+                updatedAt: serverTimestamp(),
+                schemaVersion: 1
+              });
+            }
+          }
+
           const id = await acceptInvite(db, user, inviteMatch[1]);
           activeWorkspaceId = id;
           localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
@@ -1140,9 +1161,19 @@ if (PREVIEW_MODE) {
       return;
     }
 
+    // Authentication can also end outside the sign-out button (for
+    // example, an expired session). Flush queued writes before clearing the
+    // account reference so they cannot be sent under a subsequent account.
+    await waitForCloudSave();
+    if (auth.currentUser) return;
+
     cloudUser = null;
     cloudReady = false;
     baseCloudItems = null;
+    if (cloudUnsubscribe) {
+      cloudUnsubscribe();
+      cloudUnsubscribe = null;
+    }
     setAuthControls(false);
 
     if (!$("cloudHeading").textContent.startsWith("Signed out")) {
