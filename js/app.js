@@ -1172,8 +1172,6 @@ $("joinWorkspaceBtn").onclick = async () => {
   } catch (error) { setCloudStatus("Could not join shared planner", error.message, "Not joined"); }
 };
 
-$("usePersonalBtn").onclick = () => switchWorkspace(null);
-
 /** Link Google to the current Firebase user; this does not create a second account. */
 $("linkGoogleBtn").onclick = async () => {
   if (!auth.currentUser) return notify("Sign in to your existing account first.");
