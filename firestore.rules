@@ -42,6 +42,9 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.expiresAt > request.time
               && !('usedBy' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
+              // Membership creation and invite consumption must be atomic.
+              && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.usedBy == request.auth.uid
+              && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.usedAt is timestamp
             )
           );
 
@@ -67,6 +70,9 @@ service cloud.firestore {
         && !('usedBy' in resource.data)
         && request.resource.data.usedBy == request.auth.uid
         && request.resource.data.usedAt is timestamp
+        // Prevent consuming a token without also creating its membership.
+        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.role == 'member'
+        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.inviteToken == token
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
       allow delete: if false;
     }
