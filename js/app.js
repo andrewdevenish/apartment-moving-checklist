@@ -1062,7 +1062,6 @@ $("file").onchange = async event => {
   }
 };
 
-$("print").onclick = () => window.print();
 
 // -----------------------------------------------------------------------------
 // Account controls and application startup
