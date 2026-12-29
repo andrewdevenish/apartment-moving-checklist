@@ -421,6 +421,13 @@ function saveCurrentGroupPreferences() {
   persistGroupPreferences(STORAGE_KEY, groupByMode, collapsedGroups);
 }
 
+/** Present legacy roommate status values in neutral household language. */
+function displayStatusLabel(status) {
+  if (status === "Roommate has it / provided") return "Household has it / provided";
+  if (status === "Confirm with roommate") return "Confirm with household";
+  return status;
+}
+
 /** Map each status to the color family used by its status dropdown. */
 function statusClass(status) {
   if ([
@@ -452,14 +459,14 @@ function statusClass(status) {
 
 /** Populate status filters and restore the user's saved grouping preferences. */
 function setup() {
-  $("istat").innerHTML = STATUSES
-    .map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`)
-    .join("");
+  // Keep a genuine blank option so starter items do not assume a status.
+  $("istat").innerHTML = '<option value="">Not set</option>' +
+    STATUSES.map(status => `<option value="${escapeHtml(status)}">${escapeHtml(displayStatusLabel(status))}</option>`).join("");
 
   $("statusFilter").innerHTML =
     '<option value="">All statuses</option>' +
     STATUSES.map(status =>
-      `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`
+      `<option value="${escapeHtml(status)}">${escapeHtml(displayStatusLabel(status))}</option>`
     ).join("");
 
   $("groupBy").value = groupByMode;
@@ -574,9 +581,10 @@ function renderItem(item, canReorder, firstInCategory, lastInCategory) {
         data-status="${escapeHtml(item.id)}"
         aria-label="Status for ${escapeHtml(item.name)}"
       >
+        <option value="" ${item.status === "" ? "selected" : ""}>Not set</option>
         ${STATUSES.map(status => `
           <option value="${escapeHtml(status)}" ${status === item.status ? "selected" : ""}>
-            ${escapeHtml(status)}
+            ${escapeHtml(displayStatusLabel(status))}
           </option>
         `).join("")}
       </select>
@@ -1145,9 +1153,9 @@ $("copyInviteBtn").onclick = async () => {
     const link = location.origin + location.pathname + "#join=" + token;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(link);
-      notify("Seven-day invitation link copied. Send it to your roommate.");
+      notify("Seven-day invitation link copied. Share it with the intended household member.");
     } else {
-      prompt("Copy this seven-day invitation link and send it to your roommate:", link);
+      prompt("Copy this seven-day invitation link and share it with the intended household member:", link);
     }
   } catch (error) { setCloudStatus("Could not create invitation", error.message, "Try again"); }
 };
@@ -1168,7 +1176,7 @@ $("joinWorkspaceBtn").onclick = async () => {
     history.replaceState(null, "", location.pathname + location.search);
     updateWorkspaceControls();
     await connectCloud(cloudUser);
-    notify("You joined the shared household planner.");
+    notify("Shared household checklist joined.");
   } catch (error) { setCloudStatus("Could not join shared planner", error.message, "Not joined"); }
 };
 
@@ -1253,7 +1261,7 @@ if (PREVIEW_MODE) {
       const inviteMatch = location.hash.match(/^#join=([a-f0-9]{64})$/i);
       if (inviteMatch) {
         try {
-          // A first-time roommate may arrive through an invitation before ever
+          // A first-time household member may arrive through an invitation before ever
           // creating a personal cloud checklist. Save this browser's local
           // personal list first so switching back later cannot seed the
           // personal planner with the shared household list.

@@ -65,7 +65,7 @@ and `schemaVersion` fields. This refactor changes organization, not the data mod
 
 ## Shared household planner
 
-The app supports separate personal checklists and an optional shared household checklist. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
+The app opens with a general-purpose moving checklist for new visitors. Existing saved personal checklists are preserved and are never replaced by the public starter list. The app supports separate personal checklists and optional shared household checklists. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
 
 Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The personal checklist path remains unchanged. Each user's shared-tab index is stored at `users/{userId}/workspaces/index`; it contains shared checklist IDs and display names only. Household checklist data remains in each household's own checklist document.
 
@@ -73,4 +73,4 @@ Shared checklist writes use Firestore transactions and a three-way item/field me
 
 Paste the contents of firestore.rules into Firebase Console, under Firestore Database → Rules, and publish. The rules preserve per-user access to existing personal checklists and restrict household documents to signed-in members. Do not replace the rules with public read/write access.
 
-A household invitation expires after seven days and can be redeemed once by one account. Redemption creates the membership and marks the invitation as used in the same Firestore transaction; the security rules require both writes. A person must sign in before joining. The invitation token is private and should only be sent to the intended roommate.
+A household invitation expires after seven days and can be redeemed once by one account. Redemption creates the membership and marks the invitation as used in the same Firestore transaction; the security rules require both writes. A person must sign in before joining. The invitation token is private and should only be sent to the intended household member.

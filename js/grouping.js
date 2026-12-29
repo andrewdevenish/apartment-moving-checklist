@@ -7,6 +7,12 @@
 
 import { STATUSES } from "./checklist.js";
 
+// Keep saved legacy values intact while presenting neutral public labels.
+const LEGACY_STATUS_LABELS = {
+  "Roommate has it / provided": "Household has it / provided",
+  "Confirm with roommate": "Confirm with household"
+};
+
 export const RESOLVED_STATUSES = [
   "Have it / bringing",
   "Roommate has it / provided",
@@ -24,7 +30,7 @@ export function isResolvedStatus(status) {
 export function getGroupLabel(item, mode) {
   switch (mode) {
     case "status":
-      return item.status || "No status";
+      return LEGACY_STATUS_LABELS[item.status] || item.status || "No status";
 
     case "priority":
       return item.priority || "No priority";
@@ -50,7 +56,9 @@ export function compareGroupLabels(first, second, mode) {
   if (mode === "category") return first.localeCompare(second);
 
   if (mode === "status") {
-    return STATUSES.indexOf(first) - STATUSES.indexOf(second);
+    const storedStatus = label => Object.keys(LEGACY_STATUS_LABELS)
+      .find(status => LEGACY_STATUS_LABELS[status] === label) || label;
+    return STATUSES.indexOf(storedStatus(first)) - STATUSES.indexOf(storedStatus(second));
   }
 
   if (mode === "priority") {
