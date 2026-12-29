@@ -1045,8 +1045,13 @@ $("copyInviteBtn").onclick = async () => {
   if (!cloudUser || !activeWorkspaceId) return;
   try {
     const token = await createInvite(db, cloudUser, activeWorkspaceId);
-    await navigator.clipboard.writeText(location.origin + location.pathname + "#join=" + token);
-    notify("Seven-day invitation link copied. Send it to your roommate.");
+    const link = location.origin + location.pathname + "#join=" + token;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(link);
+      notify("Seven-day invitation link copied. Send it to your roommate.");
+    } else {
+      prompt("Copy this seven-day invitation link and send it to your roommate:", link);
+    }
   } catch (error) { setCloudStatus("Could not create invitation", error.message, "Try again"); }
 };
 
