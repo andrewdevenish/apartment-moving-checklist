@@ -84,12 +84,14 @@
         <button class="btn hidden" id="signOutBtn" type="button">Sign out</button>
       </form>
 
+      <nav class="workspace-tabs hidden" id="workspaceTabs" aria-label="Your checklists" role="tablist"></nav>
+
       <div class="workspace-tools hidden" id="workspaceTools">
-        <div class="workspace-mode" id="workspaceMode">Personal planner</div>
+        <div class="workspace-mode" id="workspaceMode">Personal checklist</div>
         <div class="workspace-actions">
-          <button class="btn" id="createWorkspaceBtn" type="button">Create shared planner</button>
+          <button class="btn" id="createWorkspaceBtn" type="button">＋ New shared checklist</button>
+          <button class="btn" id="linkGoogleBtn" type="button">Link Google account</button>
           <button class="btn" id="copyInviteBtn" type="button">Copy roommate invitation</button>
-          <button class="btn" id="usePersonalBtn" type="button">Switch to personal</button>
         </div>
         <div class="workspace-join">
           <input class="cloud-auth-input" id="inviteLink" type="text" placeholder="Paste a roommate invitation link or code" aria-label="Invitation link or code">

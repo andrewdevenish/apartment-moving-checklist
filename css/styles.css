@@ -957,3 +957,16 @@ dialog::backdrop {
 .workspace-join{margin-top:8px}
 .workspace-join .cloud-auth-input{flex:1 1 260px}
 @media(max-width:650px){.workspace-actions .btn,.workspace-join .btn{flex:1 1 100%}}
+
+/* Checklist tabs clearly distinguish the active personal/shared workspace. */
+.workspace-tabs{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px;padding:5px;border:1px solid #dce3ea;border-radius:12px;background:#f1f5f9}
+.workspace-tab{display:inline-flex;align-items:center;gap:7px;max-width:100%;border:1px solid transparent;border-radius:9px;padding:9px 13px;background:transparent;color:#435267;font:inherit;font-size:13px;font-weight:750;cursor:pointer}
+.workspace-tab::before{content:"";width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#9aa8b8}
+.workspace-tab[data-kind="personal"]::before{background:#2e73b4}
+.workspace-tab[data-kind="shared"]::before{background:#00a995}
+.workspace-tab[aria-selected="true"]{background:#fff;border-color:#cbd7e3;color:#173b62;box-shadow:0 2px 7px rgba(16,38,63,.09)}
+.workspace-tab[aria-selected="true"][data-kind="shared"]{border-color:#8bded3;color:#086e64}
+.workspace-tab:focus-visible{outline:2px solid #2e73b4;outline-offset:2px}
+.workspace-tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-mode{margin-bottom:8px}
+@media(max-width:650px){.workspace-tabs{gap:5px}.workspace-tab{flex:1 1 auto;justify-content:center;min-width:0;padding:9px 10px}.workspace-actions .btn{flex:1 1 100%}}

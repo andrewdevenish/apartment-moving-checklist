@@ -28,11 +28,11 @@ function createToken() {
 }
 
 /** Create a separate household and seed it with a copy of the current list. */
-export async function createHousehold(db, user, items) {
+export async function createHousehold(db, user, items, name = "Moving household") {
   const id = crypto.randomUUID();
   await setDoc(householdRef(db, id), {
     ownerUid: user.uid,
-    name: "Moving household",
+    name: String(name || "Moving household").trim().slice(0, 60),
     createdAt: serverTimestamp(),
     schemaVersion: 1
   });
