@@ -87,6 +87,7 @@ let cloudWriteTimer = null;
 let applyingCloud = false;
 let pendingCloudItems = null;
 let cloudWriteInFlight = false;
+let cloudSignOutInProgress = false;
 let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
 let baseCloudItems = null;
 
@@ -262,7 +263,7 @@ async function waitForCloudSave() {
 
 /** Debounce local edits before writing the latest complete checklist to Firestore. */
 function queueCloudSave() {
-  if (PREVIEW_MODE || !cloudUser || !cloudReady || applyingCloud) return;
+  if (PREVIEW_MODE || !cloudUser || !cloudReady || applyingCloud || cloudSignOutInProgress) return;
 
   clearTimeout(cloudWriteTimer);
   setCloudStatus(
@@ -812,8 +813,20 @@ function removeItem(itemId) {
 $("form").onsubmit = event => {
   event.preventDefault();
 
-  const name = $("iname").value.trim();
-  const category = $("icat").value.trim();
+  const nameInput = $("iname");
+  const categoryInput = $("icat");
+  const costInput = $("icost");
+  const name = nameInput.value.trim();
+  const category = categoryInput.value.trim();
+
+  // The cost field keeps a $10 spinner step but accepts manually typed cents.
+  // Validate required fields explicitly and ignore only the number field's
+  // stepMismatch; malformed or negative amounts are still rejected.
+  if (!nameInput.reportValidity() || !categoryInput.reportValidity()) return;
+  if (costInput.validity.badInput || costInput.validity.rangeUnderflow) {
+    costInput.reportValidity();
+    return;
+  }
 
   if (!name || !category) return;
 
@@ -1083,22 +1096,33 @@ $("usePersonalBtn").onclick = async () => {
 };
 
 $("signOutBtn").onclick = async () => {
-  if (cloudUnsubscribe) {
-    cloudUnsubscribe();
-    cloudUnsubscribe = null;
+  // Finish any debounced checklist save while the original account and
+  // workspace are still active. Block new cloud writes during this handoff.
+  cloudSignOutInProgress = true;
+
+  try {
+    await waitForCloudSave();
+
+    if (cloudUnsubscribe) {
+      cloudUnsubscribe();
+      cloudUnsubscribe = null;
+    }
+
+    cloudReady = false;
+    cloudUser = null;
+    baseCloudItems = null;
+    await signOut(auth);
+
+    setAuthControls(false);
+    setCloudStatus(
+      "Signed out",
+      "This browser will keep its local copy. Sign in again to synchronize.",
+      "Local only"
+    );
+  } catch (error) {
+    cloudSignOutInProgress = false;
+    setCloudStatus("Could not sign out", error.message, "Still signed in");
   }
-
-  cloudReady = false;
-  cloudUser = null;
-  baseCloudItems = null;
-  await signOut(auth);
-
-  setAuthControls(false);
-  setCloudStatus(
-    "Signed out",
-    "This browser will keep its local copy. Sign in again to synchronize.",
-    "Local only"
-  );
 };
 
 // Load local data, save any starter-list additions, and draw the first view.
@@ -1124,9 +1148,26 @@ if (PREVIEW_MODE) {
 
   onAuthStateChanged(auth, async user => {
     if (user) {
+      cloudSignOutInProgress = false;
       const inviteMatch = location.hash.match(/^#join=([a-f0-9]{64})$/i);
       if (inviteMatch) {
         try {
+          // A first-time roommate may arrive through an invitation before ever
+          // creating a personal cloud checklist. Save this browser's local
+          // personal list first so switching back later cannot seed the
+          // personal planner with the shared household list.
+          if (!activeWorkspaceId) {
+            const personalReference = doc(db, "users", user.uid, "checklist", "current");
+            const personalSnapshot = await getDoc(personalReference);
+            if (!personalSnapshot.exists()) {
+              await setDoc(personalReference, {
+                items: data.map(item => ({ ...item })),
+                updatedAt: serverTimestamp(),
+                schemaVersion: 1
+              });
+            }
+          }
+
           const id = await acceptInvite(db, user, inviteMatch[1]);
           activeWorkspaceId = id;
           localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
@@ -1140,10 +1181,25 @@ if (PREVIEW_MODE) {
       return;
     }
 
+    // Authentication can also end outside the sign-out button (for
+    // example, an expired session). Stop scheduling new writes and flush any
+    // queued save while the original account and workspace are still active.
+    cloudSignOutInProgress = true;
+    await waitForCloudSave();
+    if (auth.currentUser) {
+      cloudSignOutInProgress = false;
+      return;
+    }
+
     cloudUser = null;
     cloudReady = false;
     baseCloudItems = null;
+    if (cloudUnsubscribe) {
+      cloudUnsubscribe();
+      cloudUnsubscribe = null;
+    }
     setAuthControls(false);
+    cloudSignOutInProgress = false;
 
     if (!$("cloudHeading").textContent.startsWith("Signed out")) {
       setCloudStatus(

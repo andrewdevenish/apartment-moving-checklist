@@ -73,4 +73,4 @@ Shared checklist writes use Firestore transactions and a three-way item/field me
 
 Paste the contents of firestore.rules into Firebase Console, under Firestore Database → Rules, and publish. The rules preserve per-user access to existing personal checklists and restrict household documents to signed-in members. Do not replace the rules with public read/write access.
 
-A household invitation expires after seven days. A person must sign in before joining. The invitation token is private and should only be sent to the intended roommate.
+A household invitation expires after seven days and can be redeemed once by one account. Redemption creates the membership and marks the invitation as used in the same Firestore transaction; the security rules require both writes. A person must sign in before joining. The invitation token is private and should only be sent to the intended roommate.
