@@ -84,6 +84,19 @@
         <button class="btn hidden" id="signOutBtn" type="button">Sign out</button>
       </form>
 
+      <div class="workspace-tools hidden" id="workspaceTools">
+        <div class="workspace-mode" id="workspaceMode">Personal planner</div>
+        <div class="workspace-actions">
+          <button class="btn" id="createWorkspaceBtn" type="button">Create shared planner</button>
+          <button class="btn" id="copyInviteBtn" type="button">Copy roommate invitation</button>
+          <button class="btn" id="usePersonalBtn" type="button">Switch to personal</button>
+        </div>
+        <div class="workspace-join">
+          <input class="cloud-auth-input" id="inviteLink" type="text" placeholder="Paste a roommate invitation link or code" aria-label="Invitation link or code">
+          <button class="btn" id="joinWorkspaceBtn" type="button">Join shared planner</button>
+        </div>
+      </div>
+
       <div class="small cloud-note">
         Your personal checklist stays private. Shared planners can be joined by invitation. Keep using Export backup
         as an extra safety copy.
