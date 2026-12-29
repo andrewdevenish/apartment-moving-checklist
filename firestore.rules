@@ -41,6 +41,7 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken))
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.expiresAt > request.time
+              && !('usedBy' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
             )
           );
 
@@ -62,7 +63,12 @@ service cloud.firestore {
         && isHouseholdMember(request.resource.data.workspaceId)
         && request.resource.data.expiresAt > request.time
         && request.resource.data.keys().hasOnly(['workspaceId', 'createdBy', 'createdAt', 'expiresAt']);
-      allow update, delete: if false;
+      allow update: if signedIn()
+        && !('usedBy' in resource.data)
+        && request.resource.data.usedBy == request.auth.uid
+        && request.resource.data.usedAt is timestamp
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
+      allow delete: if false;
     }
   }
 }

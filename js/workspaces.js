@@ -5,7 +5,7 @@
  * Invitation tokens contain 256 bits of randomness and live in the URL fragment,
  * which is not sent to the hosting server in HTTP requests.
  */
-import { doc, getDoc, setDoc, serverTimestamp } from "./firebase.js";
+import { doc, setDoc, serverTimestamp, runTransaction } from "./firebase.js";
 
 export const WORKSPACE_STORAGE_KEY = "apartmentMovingSharedWorkspaceId";
 
@@ -66,24 +66,38 @@ export async function acceptInvite(db, user, token) {
     throw new Error("That invitation link is not valid.");
   }
 
-  const inviteSnapshot = await getDoc(doc(db, "householdInvites", token));
-  if (!inviteSnapshot.exists()) throw new Error("This invitation has expired or is invalid.");
+  const inviteReference = doc(db, "householdInvites", token);
+  return runTransaction(db, async transaction => {
+    const inviteSnapshot = await transaction.get(inviteReference);
+    if (!inviteSnapshot.exists()) {
+      throw new Error("This invitation has expired or is invalid.");
+    }
 
-  const invite = inviteSnapshot.data();
-  const expiry = invite.expiresAt?.toDate?.();
-  if (!invite.workspaceId || !expiry || expiry <= new Date()) {
-    throw new Error("This invitation has expired or is invalid.");
-  }
+    const invite = inviteSnapshot.data();
+    const expiry = invite.expiresAt?.toDate?.();
+    if (!invite.workspaceId || !expiry || expiry <= new Date()) {
+      throw new Error("This invitation has expired or is invalid.");
+    }
 
-  const membership = await getDoc(memberRef(db, invite.workspaceId, user.uid));
-  if (!membership.exists()) {
-    await setDoc(memberRef(db, invite.workspaceId, user.uid), {
+    const membershipReference = memberRef(db, invite.workspaceId, user.uid);
+    const membership = await transaction.get(membershipReference);
+    if (membership.exists()) return invite.workspaceId;
+
+    if (invite.usedBy && invite.usedBy !== user.uid) {
+      throw new Error("This invitation has already been used.");
+    }
+
+    transaction.set(membershipReference, {
       role: "member",
       inviteToken: token,
       joinedAt: serverTimestamp()
     });
-  }
-  return invite.workspaceId;
+    transaction.update(inviteReference, {
+      usedBy: user.uid,
+      usedAt: serverTimestamp()
+    });
+    return invite.workspaceId;
+  });
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
