@@ -68,7 +68,6 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character =>
 }[character]));
 
 let data = loadChecklist();
-let showSuggestions = true;
 let editingItemId = null;
 let toastTimer = null;
 
@@ -664,7 +663,6 @@ function render() {
   const visibleItems = data.filter(item => {
     const matchesStatus = !statusFilter || item.status === statusFilter;
     const matchesCategory = !categoryFilter || item.cat === categoryFilter;
-    const matchesSuggestions = showSuggestions || !item.suggested;
     const searchableText = [
       item.name,
       item.notes,
@@ -674,7 +672,7 @@ function render() {
     ].join(" ").toLocaleLowerCase();
     const matchesQuery = !query || searchableText.includes(query);
 
-    return matchesStatus && matchesCategory && matchesSuggestions && matchesQuery;
+    return matchesStatus && matchesCategory && matchesQuery;
   });
 
   const priorityRank = {
@@ -1004,16 +1002,6 @@ $("expandAll").onclick = () => {
   render();
 };
 
-$("suggestions").onclick = () => {
-  showSuggestions = !showSuggestions;
-  $("suggestions").textContent = showSuggestions
-    ? "Hide suggestions"
-    : "Show suggestions";
-  $("suggestions").title = showSuggestions
-    ? "Hide items marked as assistant suggestions."
-    : "Show items marked as assistant suggestions.";
-  render();
-};
 
 /** Export a portable JSON backup of all checklist items. */
 $("export").onclick = () => {
