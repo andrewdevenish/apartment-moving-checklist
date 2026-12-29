@@ -9,7 +9,6 @@ import { STATUSES } from "./checklist.js";
 
 export const RESOLVED_STATUSES = [
   "Have it / bringing",
-  "Household has it / provided",
   "Roommate has it / provided",
   "Done / arranged",
   "Packed",
@@ -25,7 +24,9 @@ export function isResolvedStatus(status) {
 export function getGroupLabel(item, mode) {
   switch (mode) {
     case "status":
-      return item.status || "No status";
+      return item.status === "Roommate has it / provided" ? "Household has it / provided"
+        : item.status === "Confirm with roommate" ? "Confirm with household"
+        : item.status || "No status";
 
     case "priority":
       return item.priority || "No priority";
@@ -51,7 +52,8 @@ export function compareGroupLabels(first, second, mode) {
   if (mode === "category") return first.localeCompare(second);
 
   if (mode === "status") {
-    return STATUSES.indexOf(first) - STATUSES.indexOf(second);
+    const displayRank = label => STATUSES.indexOf(label === "Household has it / provided" ? "Roommate has it / provided" : label === "Confirm with household" ? "Confirm with roommate" : label);
+    return displayRank(first) - displayRank(second);
   }
 
   if (mode === "priority") {
