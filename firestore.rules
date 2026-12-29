@@ -11,8 +11,12 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
     }
 
-    // Existing personal checklist permissions remain unchanged.
+    // Personal checklist data and each user's private shared-tab index.
     match /users/{userId}/checklist/{documentId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/workspaces/{documentId} {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
 
