@@ -421,11 +421,17 @@ function saveCurrentGroupPreferences() {
   persistGroupPreferences(STORAGE_KEY, groupByMode, collapsedGroups);
 }
 
+/** Present legacy roommate status values in neutral household language. */
+function displayStatusLabel(status) {
+  if (status === "Roommate has it / provided") return "Household has it / provided";
+  if (status === "Confirm with roommate") return "Confirm with household";
+  return status;
+}
+
 /** Map each status to the color family used by its status dropdown. */
 function statusClass(status) {
   if ([
     "Have it / bringing",
-    "Household has it / provided",
     "Roommate has it / provided",
     "Done / arranged",
     "Packed",
@@ -455,12 +461,12 @@ function statusClass(status) {
 function setup() {
   // Keep a genuine blank option so starter items do not assume a status.
   $("istat").innerHTML = '<option value="">Not set</option>' +
-    STATUSES.map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join("");
+    STATUSES.map(status => `<option value="${escapeHtml(status)}">${escapeHtml(displayStatusLabel(status))}</option>`).join("");
 
   $("statusFilter").innerHTML =
     '<option value="">All statuses</option>' +
     STATUSES.map(status =>
-      `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`
+      `<option value="${escapeHtml(status)}">${escapeHtml(displayStatusLabel(status))}</option>`
     ).join("");
 
   $("groupBy").value = groupByMode;
@@ -473,7 +479,6 @@ function refreshProgress() {
   const buyCount = data.filter(item => item.status === "Need to buy").length;
 
   const confirmCount = data.filter(item => [
-    "Confirm with household",
     "Confirm with roommate",
     "Need to check apartment",
     "Need to check",
@@ -579,7 +584,7 @@ function renderItem(item, canReorder, firstInCategory, lastInCategory) {
         <option value="" ${item.status === "" ? "selected" : ""}>Not set</option>
         ${STATUSES.map(status => `
           <option value="${escapeHtml(status)}" ${status === item.status ? "selected" : ""}>
-            ${escapeHtml(status)}
+            ${escapeHtml(displayStatusLabel(status))}
           </option>
         `).join("")}
       </select>
