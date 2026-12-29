@@ -30,7 +30,7 @@ This is an actively used personal application. Preserve existing user data and w
 - Cost editing must not lose keyboard focus because of cloud snapshots or unnecessary rerenders. Preserve the existing deferred-save/on-blur behaviour unless intentionally redesigning it with equivalent or better UX.
 - Filtering, searching, sorting, category views, and manual ordering.
 - Manual drag reordering must remain scoped to the item's own category and persist across refreshes/devices where supported.
-- Import/export and print functionality.
+- Import/export backup functionality.
 - Responsive usability on desktop and mobile browsers.
 - Existing seeded checklist data and user-created checklist entries.
 
