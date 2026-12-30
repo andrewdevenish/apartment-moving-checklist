@@ -47,14 +47,13 @@ export async function createHousehold(db, user, items, name = "Moving household"
       workspaces: nextEntries,
       updatedAt: serverTimestamp()
     });
-  });
-
-  await setDoc(householdRef(db, id), {
-    ownerUid: user.uid,
-    name: safeName,
-    createdAt: serverTimestamp(),
-    schemaVersion: 1,
-    memberCount: 1
+    transaction.set(householdRef(db, id), {
+      ownerUid: user.uid,
+      name: safeName,
+      createdAt: serverTimestamp(),
+      schemaVersion: 1,
+      memberCount: 1
+    });
   });
   await setDoc(memberRef(db, id, user.uid), {
     role: "owner",
