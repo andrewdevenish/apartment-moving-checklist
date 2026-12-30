@@ -110,7 +110,7 @@ export async function acceptInvite(db, user, token) {
     const storedCount = householdSnapshot.data().memberCount;
     const currentCount = Number.isInteger(storedCount)
       ? storedCount
-      : Number.isInteger(invite.memberCountAtCreation) ? invite.memberCountAtCreation : 1;
+      : Number.isInteger(invite.memberCountAtCreation) ? invite.memberCountAtCreation : 10;
     if (currentCount >= 10) {
       throw new Error("This shared checklist already has its maximum of 10 users.");
     }
