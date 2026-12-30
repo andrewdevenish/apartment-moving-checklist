@@ -84,7 +84,10 @@ service cloud.firestore {
               && request.resource.data.inviteToken is string
               && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken))
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
-              && get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
+              && (
+                !('deleted' in get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data)
+                || get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
+              )
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.expiresAt > request.time
               && !('usedBy' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
               // Membership creation and invite consumption must be atomic.
@@ -128,7 +131,10 @@ service cloud.firestore {
         // overwrite it, remove it, or recreate the deleted checklist.
         allow create: if (
           isHouseholdMember(householdId)
-          && request.resource.data.deleted != true
+          && (
+            !('deleted' in request.resource.data)
+            || request.resource.data.deleted != true
+          )
         ) || (
           signedIn()
           && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
@@ -136,7 +142,10 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
         );
         allow update: if isHouseholdMember(householdId)
-          && resource.data.deleted != true;
+          && (
+            !('deleted' in resource.data)
+            || resource.data.deleted != true
+          );
         allow delete: if false;
       }
     }
@@ -149,7 +158,10 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.workspaceId is string
         && isHouseholdMember(request.resource.data.workspaceId)
-        && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
+        && (
+          !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
+          || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
+        )
         && request.resource.data.expiresAt > request.time
         && request.resource.data.keys().hasOnly(['workspaceId', 'createdBy', 'createdAt', 'expiresAt']);
       allow update: if signedIn()
