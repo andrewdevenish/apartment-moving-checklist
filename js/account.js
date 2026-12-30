@@ -1,5 +1,5 @@
 import {
-  PREVIEW_MODE, auth, db, doc, collection, getDocs, getDoc, deleteDoc,
+  PREVIEW_MODE, auth, db, doc, collection, getDocs, getDoc, setDoc, deleteDoc,
   runTransaction, serverTimestamp, onAuthStateChanged, signOut,
   sendPasswordResetEmail, unlink, linkWithPopup, linkWithCredential, reauthenticateWithCredential,
   reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, deleteUser
@@ -351,15 +351,25 @@ $("deleteAccount").addEventListener("click", async () => {
       return;
     }
 
-    status("Removing your saved checklist data…");
-    await removeAccountData(user);
+    const accountStatusReference = doc(db, "users", user.uid, "account", "status");
+    const accountStatusSnapshot = await getDoc(accountStatusReference);
+    if (!accountStatusSnapshot.exists() || accountStatusSnapshot.data().deleted !== true) {
+      status("Removing your saved checklist data…");
+      await removeAccountData(user);
+      // This irreversible marker blocks stale ID tokens on other devices from
+      // recreating personal or shared data after the Auth user is deleted.
+      await setDoc(accountStatusReference, {
+        deleted: true,
+        deletedAt: serverTimestamp()
+      });
+    }
     await deleteUser(user);
     clearLocalChecklistData();
     status("Your account has been deleted. Redirecting…");
     location.replace("./index.html");
   } catch (error) {
     status("Account deletion did not finish: " + friendlyAuthError(error) +
-      " Any remaining cleanup can be retried from this page.", true);
+      " Completed cleanup steps are safe to retry from this page.", true);
   } finally {
     button.disabled = false;
   }
