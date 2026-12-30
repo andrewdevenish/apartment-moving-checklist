@@ -609,19 +609,6 @@ function setCloudStatus(heading, message, state) {
   $("syncState").textContent = state;
 }
 
-/** Show the correct sign-in or sign-out controls for the current account state. */
-function updateWorkspaceControls() {
-  const shared = Boolean(activeWorkspaceId);
-  const current = workspaceEntries.find(entry => entry.id === activeWorkspaceId);
-  $("workspaceMode").textContent = shared
-    ? "Shared checklist · " + (current?.name || "Shared checklist")
-    : "Personal checklist · private to your account";
-  $("copyInviteBtn").classList.toggle("hidden", !shared);
-  $("linkGoogleBtn").classList.toggle("hidden",
-    Boolean(cloudUser?.providerData?.some(provider => provider.providerId === "google.com")));
-  renderWorkspaceTabs();
-}
-
 function setAuthControls(signedIn) {
   $("authEmail").classList.toggle("hidden", signedIn);
   $("authPassword").classList.toggle("hidden", signedIn);
@@ -1747,7 +1734,14 @@ $("signOutBtn").onclick = async () => {
     baseCloudItems = null;
     await signOut(auth);
 
+    // The signed-out view returns to the browser's personal checklist collection.
+    const localFallback = localChecklistStore.checklists.find(
+      entry => entry.id === activeLocalChecklistId
+    ) || localChecklistStore.checklists[0];
+    if (localFallback) data = localFallback.items.map(normalizeItem);
+
     setAuthControls(false);
+    render();
     setCloudStatus(
       "Signed out",
       "This browser will keep its local copy. Sign in again to synchronize.",
@@ -1842,11 +1836,19 @@ if (PREVIEW_MODE) {
     cloudUser = null;
     cloudReady = false;
     baseCloudItems = null;
+
+    // A session timeout also returns to the browser-local personal list.
+    const localFallback = localChecklistStore.checklists.find(
+      entry => entry.id === activeLocalChecklistId
+    ) || localChecklistStore.checklists[0];
+    if (localFallback) data = localFallback.items.map(normalizeItem);
+
     if (cloudUnsubscribe) {
       cloudUnsubscribe();
       cloudUnsubscribe = null;
     }
     setAuthControls(false);
+    render();
     cloudSignOutInProgress = false;
 
     if (!$("cloudHeading").textContent.startsWith("Signed out")) {
