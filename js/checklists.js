@@ -67,9 +67,21 @@ export function loadLocalChecklistStore(fallbackItems) {
     ? savedActiveId
     : checklists[0].id;
 
+  const validClosedKeys = new Set(checklists.map(entry => `personal:${entry.id}`));
   const closedIds = Array.isArray(saved?.closedIds)
-    ? saved.closedIds.filter(id => typeof id === "string" && checklists.some(entry => entry.id === id))
+    ? saved.closedIds.filter(key => typeof key === "string" && validClosedKeys.has(key))
     : [];
+
+  // If the browser closed its last tab before a page interruption, reopen the
+  // selected checklist rather than leaving the application without an active tab.
+  if (closedIds.includes(`personal:${activeId}`)) {
+    const firstOpen = checklists.find(entry => !closedIds.includes(`personal:${entry.id}`));
+    if (firstOpen) {
+      // An open tab is preferable when one is available.
+      return { checklists, activeId: firstOpen.id, closedIds };
+    }
+    closedIds.splice(closedIds.indexOf(`personal:${activeId}`), 1);
+  }
 
   return { checklists, activeId, closedIds };
 }
