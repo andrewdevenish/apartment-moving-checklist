@@ -103,8 +103,8 @@ body > #add.floating-add {
   display:block !important;
   visibility:visible !important;
   opacity:1 !important;
-  top:16px !important;
-  right:32px !important; /* Increased from 16px to clear desktop scrollbars */
+  top:78px !important;
+  right:32px !important; /* Keep clear of the checklist tab bar. */
   z-index:2147483647 !important;
   margin:0 !important;
   box-shadow:0 6px 20px rgba(0,0,0,.35);
@@ -860,7 +860,7 @@ dialog::backdrop {
 }
 @media(max-width:650px) {
   body > #add.floating-add {
-    top:12px !important;
+    top:76px !important;
     right:12px !important
   }
   .wrap {
@@ -1011,3 +1011,274 @@ dialog::backdrop {
 .workspace-tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-mode{margin-bottom:8px}
 @media(max-width:650px){.workspace-tabs{gap:5px}.workspace-tab{flex:1 1 auto;justify-content:center;min-width:0;padding:9px 10px}.workspace-actions .btn{flex:1 1 100%}}
+
+
+/* Browser-inspired checklist tabs. The type attribute is an extension point
+   for future checklist families; the current app only creates moving lists. */
+.checklist-browser {
+  display:flex;
+  align-items:flex-end;
+  gap:10px;
+  min-width:0;
+  margin:0 0 16px;
+  padding:5px 7px 7px;
+  border:1px solid rgba(178,198,220,.8);
+  border-radius:13px;
+  background:rgba(229,238,248,.97);
+  box-shadow:0 5px 18px rgba(4,18,38,.16);
+}
+.checklist-tabs {
+  display:flex;
+  align-items:flex-end;
+  flex:1 1 auto;
+  gap:4px;
+  min-width:0;
+  min-height:43px;
+  overflow-x:auto;
+  overflow-y:hidden;
+  padding:5px 2px 0;
+  scrollbar-width:thin;
+}
+.browser-tab {
+  display:flex;
+  flex:0 0 auto;
+  align-items:center;
+  max-width:min(260px,42vw);
+  min-width:0;
+  border:1px solid #c8d4e1;
+  border-bottom:0;
+  border-radius:9px 9px 0 0;
+  background:#dce6f1;
+  transition:background-color .12s ease,border-color .12s ease;
+}
+.browser-tab[data-kind="shared"] {
+  border-top:2px solid #00a995;
+}
+.browser-tab-select {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-width:0;
+  max-width:100%;
+  border:0;
+  border-radius:8px 0 0 0;
+  padding:8px 8px 7px;
+  background:transparent;
+  color:#42546a;
+  font:inherit;
+  font-size:12px;
+  font-weight:750;
+  text-align:left;
+  cursor:pointer;
+}
+.browser-tab-select[aria-selected="true"] {
+  background:#fff;
+  color:#173b62;
+}
+.browser-tab-indicator {
+  width:7px;
+  height:7px;
+  flex:0 0 7px;
+  border-radius:50%;
+  background:#3979b5;
+}
+.browser-tab[data-kind="shared"] .browser-tab-indicator {
+  background:#00a995;
+}
+.browser-tab-label {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.browser-tab-kind {
+  flex:0 0 auto;
+  padding:2px 5px;
+  border-radius:5px;
+  background:rgba(75,99,127,.1);
+  color:#687b91;
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+}
+.browser-tab-close {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 28px;
+  width:28px;
+  height:29px;
+  margin:2px 3px 2px 0;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:#65758a;
+  font-size:19px;
+  line-height:1;
+  cursor:pointer;
+}
+.browser-tab-close:hover {
+  background:#fbe5e5;
+  color:#b42332;
+}
+.browser-tab-select:focus-visible,
+.browser-tab-close:focus-visible {
+  outline:2px solid #3979b5;
+  outline-offset:1px;
+}
+.browser-tab:has(.browser-tab-select[aria-selected="true"]) {
+  border-color:#b9c9da;
+  background:#fff;
+  box-shadow:0 -2px 6px rgba(16,38,63,.06);
+}
+.checklist-browser-actions {
+  display:flex;
+  flex:0 0 auto;
+  align-items:center;
+  gap:7px;
+  padding:0 1px;
+}
+.new-checklist-button {
+  white-space:nowrap;
+  padding:8px 11px;
+  font-size:12px;
+}
+.closed-checklists {
+  position:relative;
+  flex:0 0 auto;
+}
+.closed-checklists > summary {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-height:36px;
+  padding:7px 10px;
+  border:1px solid #cbd7e3;
+  border-radius:8px;
+  background:#f8fbff;
+  color:#42546a;
+  font-size:12px;
+  font-weight:750;
+  cursor:pointer;
+  list-style:none;
+  white-space:nowrap;
+}
+.closed-checklists > summary::-webkit-details-marker {
+  display:none;
+}
+.closed-checklists > summary::after {
+  content:"▾";
+  color:#73869b;
+  font-size:11px;
+}
+.closed-checklists[open] > summary {
+  border-color:#9fb4ca;
+  background:#fff;
+}
+#closedChecklistCount {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-width:18px;
+  height:18px;
+  padding:0 5px;
+  border-radius:10px;
+  background:#e5edf6;
+  color:#40566e;
+  font-size:10px;
+}
+.closed-checklist-list {
+  position:absolute;
+  top:calc(100% + 7px);
+  right:0;
+  z-index:1000;
+  width:min(380px,calc(100vw - 32px));
+  max-height:380px;
+  overflow:auto;
+  padding:7px;
+  border:1px solid #d5dee8;
+  border-radius:11px;
+  background:#fff;
+  box-shadow:0 12px 35px rgba(8,25,48,.2);
+}
+.closed-checklist-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:9px 7px;
+  border-bottom:1px solid #edf1f5;
+}
+.closed-checklist-row:last-child {
+  border-bottom:0;
+}
+.closed-checklist-name {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:2px;
+}
+.closed-checklist-name strong {
+  overflow:hidden;
+  color:#263b53;
+  font-size:12px;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.closed-checklist-name span,
+.closed-empty {
+  color:#718096;
+  font-size:10px;
+}
+.closed-checklist-actions {
+  display:flex;
+  flex:0 0 auto;
+  align-items:center;
+  gap:5px;
+}
+.closed-checklist-actions .btn {
+  padding:6px 8px;
+  font-size:10px;
+}
+.closed-checklist-actions .closed-delete {
+  color:#a12a36;
+  border-color:#efd0d3;
+}
+.closed-empty {
+  margin:8px;
+}
+.tabs-empty {
+  align-self:center;
+  padding:7px 8px;
+  color:#63768c;
+  font-size:12px;
+  font-weight:650;
+}
+@media(max-width:760px) {
+  .checklist-browser {
+    align-items:stretch;
+    flex-direction:column;
+    gap:5px;
+  }
+  .checklist-tabs {
+    width:100%;
+  }
+  .checklist-browser-actions {
+    justify-content:flex-end;
+  }
+  .browser-tab-kind {
+    display:none;
+  }
+}
+@media(max-width:420px) {
+  .browser-tab {
+    max-width:210px;
+  }
+  .browser-tab-select {
+    gap:5px;
+    padding:8px 6px 7px;
+  }
+  .checklist-browser-actions {
+    justify-content:space-between;
+  }
+}
