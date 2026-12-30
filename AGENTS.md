@@ -85,8 +85,11 @@ Prioritize regression checks for:
 
 Personal checklists remain individual documents below the user's existing
 `checklist` collection. The legacy `current` document is preserved for existing
-accounts. The `workspaces/index` document stores only personal/shared checklist
-metadata and each user's closed-tab IDs. Browser-only checklists use the local
-collection key `apartmentMovingChecklists.v1`. The current checklist type is
-`moving`; extend the type registry in `js/checklists.js` when a future checklist
-family is explicitly introduced. Never copy item content into the public repository.
+accounts. The legacy `workspaces/index` document stores shared checklist names and IDs.
+Personal checklist metadata is stored in `workspaces/personal-checklists`, and
+each user's closed-tab IDs are stored in `workspaces/closed-tabs`. These
+documents are separate so older app versions cannot overwrite new tab metadata.
+Browser-only checklists use the local collection key
+`apartmentMovingChecklists.v1`. The current checklist type is `moving`; extend
+the type registry in `js/checklists.js` when a future checklist family is
+explicitly introduced. Never copy item content into the public repository.
