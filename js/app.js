@@ -2277,6 +2277,29 @@ $("signOutBtn").onclick = async () => {
       activeLocalChecklistId = localEntry.id;
       localChecklistStore.activeId = activeLocalChecklistId;
       saveLocalChecklistStore(localChecklistStore);
+
+      // Keep the browser-only project index consistent when a cloud checklist
+      // has to be materialized as a local copy during sign-out.
+      localProjectStore = normalizeProjectStore(
+        localProjectStore,
+        localChecklistStore.checklists.map(entry => ({
+          id: entry.id,
+          name: entry.name,
+          type: entry.type,
+          kind: "personal"
+        })),
+        createProjectResource({
+          type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+          sourceId: activeLocalChecklistId,
+          sourceKind: "personal"
+        })
+      );
+      localProjectStore.activeProjectId = findProjectForResource(localProjectStore, {
+        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+        sourceId: activeLocalChecklistId,
+        sourceKind: "personal"
+      })?.id || localProjectStore.activeProjectId;
+      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(localProjectStore));
     }
 
     cloudUser = null;
