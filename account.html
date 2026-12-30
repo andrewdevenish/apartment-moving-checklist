@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1e39">
+  <title>My Account · Apartment Moving Checklist</title>
+  <link rel="stylesheet" href="./css/styles.css">
+  <link rel="icon" type="image/webp" href="./assets/moving-logo.webp">
+  <style>
+    .account-page{max-width:760px;margin:0 auto;padding:34px 18px 60px}
+    .account-page-header{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:22px}
+    .account-page-header img{width:min(360px,65%);height:auto}
+    .account-card{background:#fff;border:1px solid var(--line);border-radius:15px;padding:22px;margin:14px 0;box-shadow:var(--shadow)}
+    .account-card h2{font-size:18px;margin:0 0 7px}
+    .account-card p{color:var(--muted);margin:0 0 14px}
+    .account-email{font-size:17px;font-weight:750;overflow-wrap:anywhere}
+    .account-actions{display:flex;flex-wrap:wrap;gap:9px}
+    .account-status{min-height:24px;margin:12px 0;color:var(--on-dark-muted);text-shadow:0 1px 3px #000}
+    .account-danger{border-color:#c62836;color:#fff;background:#c62836}
+    .account-danger:hover{background:#a91f2b;color:#fff}
+    .account-page a{color:var(--blue)}
+    .account-provider{font-size:13px;color:var(--muted);margin-top:8px}
+    @media(max-width:600px){.account-page-header{align-items:flex-start;flex-direction:column}.account-card{padding:18px}}
+  </style>
+</head>
+<body>
+  <main class="account-page">
+    <header class="account-page-header">
+      <a href="./index.html" aria-label="Back to checklist"><img src="./assets/moving-header.webp" alt="Apartment Moving Checklist"></a>
+      <a class="btn" href="./index.html">← Back to checklist</a>
+    </header>
+    <div class="eyebrow">Account settings</div>
+    <h1>My account</h1>
+    <p class="sub site-sub">Manage your sign-in details and account connections.</p>
+    <p id="accountStatus" class="account-status" role="status">Loading account…</p>
+
+    <section class="account-card" id="accountDetails" hidden>
+      <h2>Email address</h2>
+      <div class="account-email" id="accountEmail"></div>
+      <div class="account-provider" id="providerDetails"></div>
+    </section>
+
+    <section class="account-card" id="googleCard" hidden>
+      <h2>Google connection</h2>
+      <p id="googleDescription"></p>
+      <div class="account-actions">
+        <button class="btn" id="googleAction" type="button">Connect Google account</button>
+      </div>
+    </section>
+
+    <section class="account-card" id="passwordCard" hidden>
+      <h2>Password</h2>
+      <p>Send a secure password-reset link to your account email. Your password is never displayed or stored by this website.</p>
+      <button class="btn" id="resetPassword" type="button">Email me a password-reset link</button>
+    </section>
+
+    <section class="account-card" id="signOutCard" hidden>
+      <h2>Sign out</h2>
+      <p>Sign out of this account on this browser. Your cloud checklists will remain saved.</p>
+      <button class="btn" id="accountSignOut" type="button">Sign out</button>
+    </section>
+
+    <section class="account-card" id="deleteCard" hidden>
+      <h2>Delete account</h2>
+      <p>Deleting your account permanently removes your personal cloud checklists and account records. Shared checklists you own are deleted for everyone. Shared checklists you joined remain available to their other members.</p>
+      <button class="btn account-danger" id="deleteAccount" type="button">Permanently delete my account</button>
+    </section>
+  </main>
+  <script type="module" src="./js/account.js"></script>
+</body>
+</html>
