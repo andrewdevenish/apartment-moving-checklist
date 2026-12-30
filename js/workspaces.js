@@ -66,7 +66,6 @@ export async function createInvite(db, user, workspaceId) {
   await setDoc(doc(db, "householdInvites", token), {
     workspaceId,
     createdBy: user.uid,
-    memberCountAtCreation: members.size,
     createdAt: serverTimestamp(),
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
   });
