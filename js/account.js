@@ -253,10 +253,22 @@ async function removeAccountData(user) {
 
   // Delete personal content first. Keep the shared-workspace index until last
   // so a failed cleanup can be retried with the household IDs still available.
-  const [personalDocs, workspaceDocs] = await Promise.all([
+  const [personalDocs, workspaceDocs, createdInviteDocs] = await Promise.all([
     getDocs(collection(db, "users", uid, "checklist")),
-    getDocs(collection(db, "users", uid, "workspaces"))
+    getDocs(collection(db, "users", uid, "workspaces")),
+    getDocs(collection(db, "users", uid, "createdInvites"))
   ]);
+
+  // Revoke invitations created by this account before deleting their private
+  // tracking records. Older invitations without a tracking record may remain
+  // until their expiry/maintenance cleanup.
+  for (const trackingDoc of createdInviteDocs.docs) {
+    const inviteReference = doc(db, "householdInvites", trackingDoc.id);
+    const inviteSnapshot = await getDoc(inviteReference);
+    if (inviteSnapshot.exists()) await deleteDoc(inviteReference);
+    await deleteDoc(trackingDoc.ref);
+  }
+
   for (const snapshot of personalDocs.docs) await deleteDoc(snapshot.ref);
 
   const indexDoc = workspaceDocs.docs.find(snapshot => snapshot.id === "index");
