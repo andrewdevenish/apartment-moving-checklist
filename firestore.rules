@@ -32,7 +32,8 @@ service cloud.firestore {
         && request.resource.data.memberCount <= 10
         && (
           (
-            getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+            existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
             && (
               ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
               || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
