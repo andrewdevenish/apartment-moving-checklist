@@ -12,7 +12,25 @@ export const PROJECT_SCHEMA_VERSION = 1;
 export const DEFAULT_PROJECT_NAME = "Moving";
 
 export const PROJECT_RESOURCE_TYPES = Object.freeze({
-  CHECKLIST: "checklist"
+  CHECKLIST: "checklist",
+  NOTES: "notes",
+  TASKS: "tasks",
+  CALENDAR: "calendar",
+  BUDGET: "budget",
+  FILES: "files"
+});
+
+/**
+ * Registry for project-level tool types. Only checklists are enabled in the
+ * interface today; future types can be enabled when their own data modules exist.
+ */
+export const PROJECT_TOOL_REGISTRY = Object.freeze({
+  [PROJECT_RESOURCE_TYPES.CHECKLIST]: Object.freeze({ label: "Checklists", enabled: true }),
+  [PROJECT_RESOURCE_TYPES.NOTES]: Object.freeze({ label: "Notes", enabled: false }),
+  [PROJECT_RESOURCE_TYPES.TASKS]: Object.freeze({ label: "Tasks", enabled: false }),
+  [PROJECT_RESOURCE_TYPES.CALENDAR]: Object.freeze({ label: "Calendar", enabled: false }),
+  [PROJECT_RESOURCE_TYPES.BUDGET]: Object.freeze({ label: "Budget", enabled: false }),
+  [PROJECT_RESOURCE_TYPES.FILES]: Object.freeze({ label: "Files", enabled: false })
 });
 
 /** Create a project container that can hold any number of future tool references. */
