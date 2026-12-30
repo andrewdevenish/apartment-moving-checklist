@@ -404,7 +404,7 @@ function renderWorkspaceTabs() {
         const safeItems = Array.isArray(items) ? items : [];
         const categories = new Set(
           safeItems
-            .map(item => String(item?.category || "").trim().toLocaleLowerCase())
+            .map(item => String(item?.cat || "").trim().toLocaleLowerCase())
             .filter(Boolean)
         );
         stats.textContent = `${safeItems.length} items · ${categories.size} categories`;
