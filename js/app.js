@@ -148,16 +148,29 @@ async function saveAccountIndex(user, updates) {
   });
 }
 
-/** Add or update one shared checklist in the signed-in user's tab index. */
+/** Add or update one shared checklist without dropping entries from other devices. */
 async function saveWorkspaceEntry(user, id, name) {
-  const entries = workspaceEntries.filter(entry => entry && entry.id !== id);
-  entries.push({
+  const reference = workspaceIndexRef(user.uid);
+  const entry = {
     id,
     name: String(name || "Shared checklist").trim().slice(0, 60),
     type: DEFAULT_CHECKLIST_TYPE
+  };
+
+  workspaceEntries = await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(reference);
+    const existing = snapshot.exists() ? snapshot.data() : {};
+    const entries = Array.isArray(existing.workspaces) ? existing.workspaces : [];
+    const nextEntries = entries.filter(item => item && item.id !== id);
+
+    nextEntries.push(entry);
+    transaction.set(reference, {
+      ...existing,
+      workspaces: nextEntries,
+      updatedAt: serverTimestamp()
+    });
+    return nextEntries;
   });
-  workspaceEntries = entries;
-  await saveAccountIndex(user, { workspaces: entries });
 }
 
 /** Save personal checklist names and IDs, not item contents, in their own private document. */
