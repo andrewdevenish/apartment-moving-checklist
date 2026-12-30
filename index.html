@@ -16,6 +16,18 @@
   <!-- Fixed action is a direct body child to avoid layout/stacking interference. -->
   <button class="btn primary floating-add" id="add" type="button">＋ Add item</button>
   <div class="wrap">
+    <!-- Browser-style checklist tabs; tab type metadata is ready for future checklist families. -->
+    <section class="checklist-browser" aria-label="Checklist browser">
+      <nav class="checklist-tabs" id="checklistTabs" aria-label="Open checklists" role="tablist"></nav>
+      <div class="checklist-browser-actions">
+        <button class="btn primary new-checklist-button" id="newChecklistBtn" type="button">＋ New checklist</button>
+        <details class="closed-checklists">
+          <summary>Closed <span id="closedChecklistCount">0</span></summary>
+          <div class="closed-checklist-list" id="closedChecklistList"></div>
+        </details>
+      </div>
+    </section>
+
     <header class="site-header">
       <div class="brand-lockup">
         <picture class="brand-picture">
@@ -84,8 +96,6 @@
         <button class="btn" id="googleSignInBtn" type="button">Continue with Google</button>
         <button class="btn hidden" id="signOutBtn" type="button">Sign out</button>
       </form>
-
-      <nav class="workspace-tabs hidden" id="workspaceTabs" aria-label="Your checklists" role="tablist"></nav>
 
       <div class="workspace-tools hidden" id="workspaceTools">
         <div class="workspace-mode" id="workspaceMode">Personal checklist</div>
