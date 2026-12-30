@@ -5,7 +5,7 @@
  * Invitation tokens contain 256 bits of randomness and live in the URL fragment,
  * which is not sent to the hosting server in HTTP requests.
  */
-import { doc, collection, getDocs, getDoc, setDoc, serverTimestamp, runTransaction } from "./firebase.js";
+import { doc, collection, getDoc, setDoc, serverTimestamp, runTransaction } from "./firebase.js";
 import { DEFAULT_CHECKLIST_TYPE } from "./checklists.js";
 
 export const WORKSPACE_STORAGE_KEY = "apartmentMovingSharedWorkspaceId";
@@ -72,12 +72,18 @@ export async function createHousehold(db, user, items, name = "Moving household"
 
 /** Create a private, single-use invitation that expires after seven days. */
 export async function createInvite(db, user, workspaceId) {
-  const sharedChecklist = await getDoc(checklistRef(db, workspaceId));
-  if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true) {
+  const [sharedChecklist, household] = await Promise.all([
+    getDoc(checklistRef(db, workspaceId)),
+    getDoc(householdRef(db, workspaceId))
+  ]);
+  if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true || !household.exists()) {
     throw new Error("This shared checklist has been deleted.");
   }
-  const members = await getDocs(collection(db, "households", workspaceId, "members"));
-  if (members.size >= 10) {
+  const memberCount = household.data().memberCount;
+  if (!Number.isInteger(memberCount)) {
+    throw new Error("This shared checklist needs a valid member count before it can accept invitations. Create a new shared checklist to use invitations.");
+  }
+  if (memberCount >= 10) {
     throw new Error("This shared checklist already has its maximum of 10 users.");
   }
 
