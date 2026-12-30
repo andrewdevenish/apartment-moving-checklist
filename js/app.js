@@ -117,6 +117,7 @@ let workspaceEntries = [];
 let personalChecklistEntries = [];
 let closedTabIds = new Set();
 let baseCloudItems = null;
+const sharedChecklistRemovalsInProgress = new Set();
 
 /** Per-user index containing shared checklist names and IDs only. */
 function workspaceIndexRef(uid) {
@@ -589,23 +590,29 @@ async function createPersonalChecklist(name) {
 
 /** Remove a globally deleted shared checklist from this account's private tab index. */
 async function removeSharedChecklistFromAccount(id) {
-  workspaceEntries = workspaceEntries.filter(item => item.id !== id);
-  closedTabIds.delete(checklistTabKey("shared", id));
-  await Promise.all([
-    saveAccountIndex(cloudUser, { workspaces: workspaceEntries }),
-    saveClosedTabIds(cloudUser)
-  ]);
+  if (sharedChecklistRemovalsInProgress.has(id)) return;
+  sharedChecklistRemovalsInProgress.add(id);
+  try {
+    workspaceEntries = workspaceEntries.filter(item => item.id !== id);
+    closedTabIds.delete(checklistTabKey("shared", id));
+    await Promise.all([
+      saveAccountIndex(cloudUser, { workspaces: workspaceEntries }),
+      saveClosedTabIds(cloudUser)
+    ]);
 
-  if (activeWorkspaceId === id) {
-    activeWorkspaceId = null;
-    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-    if (cloudUnsubscribe) {
-      cloudUnsubscribe();
-      cloudUnsubscribe = null;
+    if (activeWorkspaceId === id) {
+      activeWorkspaceId = null;
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+      if (cloudUnsubscribe) {
+        cloudUnsubscribe();
+        cloudUnsubscribe = null;
+      }
+      await connectCloud(cloudUser);
+    } else {
+      renderWorkspaceTabs();
     }
-    await connectCloud(cloudUser);
-  } else {
-    renderWorkspaceTabs();
+  } finally {
+    sharedChecklistRemovalsInProgress.delete(id);
   }
 }
 
@@ -623,14 +630,19 @@ async function permanentlyDeleteChecklist(kind, id) {
     await waitForCloudSave();
     // Keep a tombstone instead of removing the document. This prevents another
     // signed-in device from mistaking a missing shared document for a new one.
-    await setDoc(checklistRef(db, id), {
-      name: entry.name,
-      type: entry.type || DEFAULT_CHECKLIST_TYPE,
-      deleted: true,
-      deletedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      schemaVersion: 1
-    });
+    sharedChecklistRemovalsInProgress.add(id);
+    try {
+      await setDoc(checklistRef(db, id), {
+        name: entry.name,
+        type: entry.type || DEFAULT_CHECKLIST_TYPE,
+        deleted: true,
+        deletedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        schemaVersion: 1
+      });
+    } finally {
+      sharedChecklistRemovalsInProgress.delete(id);
+    }
 
     await removeSharedChecklistFromAccount(id);
     notify("Shared checklist permanently deleted for everyone.");
