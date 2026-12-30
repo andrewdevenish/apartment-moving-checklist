@@ -339,7 +339,7 @@ $("deleteAccount").addEventListener("click", async () => {
   const button = $("deleteAccount");
   if (!user || button.disabled) return;
   const confirmed = window.confirm(
-    "Permanently delete this account? Your personal cloud checklists and checklist copies stored in this browser will be deleted. Shared checklists you own will be deleted for everyone; shared checklists you joined will remain for the other members. This cannot be undone."
+    "Permanently delete this account? Your personal cloud checklists and checklist copies stored in this browser will be deleted. Local copies on other devices or browsers cannot be erased remotely. Shared checklists you own will be deleted for everyone; shared checklists you joined will remain for the other members. This cannot be undone."
   );
   if (!confirmed) return;
 
