@@ -158,13 +158,26 @@ service cloud.firestore {
           signedIn()
           && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
           && request.resource.data.deleted == true
+          && request.resource.data.items == []
+          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
           && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
         );
-        allow update: if isHouseholdMember(householdId)
+        allow update: if (
+          isHouseholdMember(householdId)
           && (
             !('deleted' in resource.data)
             || resource.data.deleted != true
-          );
+          )
+        ) || (
+          // The owner may create the permanent tombstone as part of account
+          // deletion even if a damaged/legacy household is missing membership.
+          signedIn()
+          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+          && request.resource.data.deleted == true
+          && request.resource.data.items == []
+          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
+          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
+        );
         allow delete: if false;
       }
     }
