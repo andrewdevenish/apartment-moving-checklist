@@ -26,26 +26,37 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'createdAt', 'schemaVersion', 'memberCount'])
         && request.resource.data.memberCount == 1;
       allow read: if signedIn();
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
-        && request.resource.data.memberCount is int
-        && request.resource.data.memberCount <= 10
-        && (
-          (
-            existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
-            && getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
-            && (
-              ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
-              || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
+      allow update: if signedIn() && (
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+          && request.resource.data.memberCount is int
+          && request.resource.data.memberCount <= 10
+          && (
+            (
+              existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
+              && getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+              && (
+                ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
+                || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
+              )
+            )
+            || (
+              get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+              && !existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
+              && 'memberCount' in resource.data
+              && request.resource.data.memberCount == resource.data.memberCount - 1
             )
           )
-          || (
-            get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
-            && !existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
-            && 'memberCount' in resource.data
-            && request.resource.data.memberCount == resource.data.memberCount - 1
-          )
-        );
+        )
+        || (
+          resource.data.ownerUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid', 'name', 'memberCount'])
+          && request.resource.data.ownerUid == null
+          && request.resource.data.name == 'Deleted shared checklist'
+          && request.resource.data.memberCount == 0
+        )
+      );
       allow delete: if false;
 
       match /members/{memberUid} {
@@ -85,16 +96,33 @@ service cloud.firestore {
         // matching memberCount decrement must happen in the same transaction.
         allow delete: if signedIn()
           && request.auth.uid == memberUid
-          && resource.data.role == 'member'
           && (
-            !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
-            || getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount
-              == get(/databases/$(database)/documents/households/$(householdId)).data.memberCount - 1
+            (
+              resource.data.role == 'member'
+              && (
+                !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
+                || getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount
+                  == get(/databases/$(database)/documents/households/$(householdId)).data.memberCount - 1
+              )
+            )
+            || (
+              resource.data.role == 'owner'
+              && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
+              && getAfter(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted == true
+            )
           );
       }
 
       match /checklist/{documentId} {
-        allow read, write: if isHouseholdMember(householdId);
+        allow read: if isHouseholdMember(householdId);
+        // A deletion tombstone is permanent: no member or older client can
+        // overwrite it, remove it, or recreate the deleted checklist.
+        allow create: if isHouseholdMember(householdId)
+          && request.resource.data.deleted != true;
+        allow update: if isHouseholdMember(householdId)
+          && resource.data.deleted != true;
+        allow delete: if false;
       }
     }
 
