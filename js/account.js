@@ -250,7 +250,11 @@ async function removeAccountData(user) {
       getDoc(householdReference),
       getDoc(membershipReference)
     ]);
-    if (!household.exists()) continue;
+    if (!household.exists()) {
+      // Clean up an orphaned membership if its household document is already gone.
+      if (membership.exists()) await deleteDoc(membershipReference);
+      continue;
+    }
 
     if (household.data().ownerUid === uid) {
       // Tombstone the shared checklist and scrub the departing owner's
