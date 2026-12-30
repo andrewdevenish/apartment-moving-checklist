@@ -226,7 +226,7 @@ function createStarterItem(row, index) {
  */
 /** Build a fresh copy of the public starter checklist for a new checklist tab. */
 export function createStarterChecklist() {
-  return createStarterChecklist();
+  return SEED_ITEMS.map(createStarterItem);
 }
 
 /** Load the legacy single-checklist format for existing browsers. */
