@@ -1836,7 +1836,6 @@ $("createWorkspaceBtn").onclick = async () => {
   try {
     await waitForCloudSave();
     const id = await createHousehold(db, cloudUser, data, name);
-    await saveWorkspaceEntry(cloudUser, id, name);
     activeWorkspaceId = id;
     localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
     updateWorkspaceControls();
