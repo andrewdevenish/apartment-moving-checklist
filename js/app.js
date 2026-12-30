@@ -1718,6 +1718,7 @@ $("authForm").onsubmit = async event => {
     );
     $("authPassword").value = "";
   } catch (error) {
+    $("authDialogMessage").textContent = error.message;
     setCloudStatus("Sign-in failed", error.message, "Not signed in");
   }
 };
@@ -1733,11 +1734,9 @@ $("googleSignInBtn").onclick = async () => {
       "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.",
       "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
     };
-    setCloudStatus(
-      "Google sign-in failed",
-      messages[error.code] || error.message,
-      "Not signed in"
-    );
+    const message = messages[error.code] || error.message;
+    $("authDialogMessage").textContent = message;
+    setCloudStatus("Google sign-in failed", message, "Not signed in");
   }
 };
 
@@ -1750,6 +1749,7 @@ $("createAccountBtn").onclick = async () => {
     );
     $("authPassword").value = "";
   } catch (error) {
+    $("authDialogMessage").textContent = error.message;
     setCloudStatus("Account creation failed", error.message, "Not signed in");
   }
 };
