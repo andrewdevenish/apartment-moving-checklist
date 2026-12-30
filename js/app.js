@@ -601,6 +601,13 @@ async function removeSharedChecklistFromAccount(id) {
     ]);
 
     if (activeWorkspaceId === id) {
+      // Discard any not-yet-started shared save so it cannot be redirected to
+      // the personal checklist while the app switches away from the deleted one.
+      if (cloudWriteTimer) {
+        clearTimeout(cloudWriteTimer);
+        cloudWriteTimer = null;
+      }
+      cloudReady = false;
       activeWorkspaceId = null;
       localStorage.removeItem(WORKSPACE_STORAGE_KEY);
       if (cloudUnsubscribe) {
