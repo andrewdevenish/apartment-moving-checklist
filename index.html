@@ -15,6 +15,7 @@
 <body>
   <!-- Fixed action is a direct body child to avoid layout/stacking interference. -->
   <button class="btn primary floating-add" id="add" type="button">＋ Add item</button>
+  <div class="account-bar"><button class="btn account-button" id="accountButton" type="button">Sign in / register</button></div>
   <div class="wrap">
     <!-- Browser-style checklist tabs; tab type metadata is ready for future checklist families. -->
     <section class="checklist-browser" aria-label="Checklist browser">
@@ -72,32 +73,6 @@
       <details class="cloud-details">
         <summary>Account &amp; sharing</summary>
         <div class="cloud-details-content">
-      <form class="cloud-auth-form" id="authForm">
-        <input
-          class="cloud-auth-input"
-          id="authEmail"
-          type="email"
-          autocomplete="username"
-          placeholder="Email address"
-          aria-label="Email address"
-          required
-        >
-        <input
-          class="cloud-auth-input"
-          id="authPassword"
-          type="password"
-          autocomplete="current-password"
-          placeholder="Password"
-          aria-label="Password"
-          minlength="6"
-          required
-        >
-        <button class="btn primary" id="signInBtn" type="submit">Sign in</button>
-        <button class="btn" id="createAccountBtn" type="button">Create account</button>
-        <button class="btn" id="googleSignInBtn" type="button">Continue with Google</button>
-        <button class="btn hidden" id="signOutBtn" type="button">Sign out</button>
-      </form>
-
       <div class="workspace-tools hidden" id="workspaceTools">
         <div class="workspace-mode" id="workspaceMode">Personal checklist</div>
         <div class="workspace-actions">
@@ -244,6 +219,26 @@
   </div>
 
   <!-- Kept outside the header so desktop flex layout cannot affect fixed positioning. -->
+
+  <dialog id="authDialog" class="account-dialog">
+    <form class="account-dialog-card" id="authForm">
+      <button class="dialog-close" id="closeAuthDialog" type="button" aria-label="Close">×</button>
+      <div class="eyebrow">Apartment Moving Checklist</div>
+      <h2>Welcome back</h2>
+      <p class="small">Sign in to keep your checklists synchronized across your devices, or create an account to get started.</p>
+      <label for="authEmail">Email address</label>
+      <input class="cloud-auth-input" id="authEmail" type="email" autocomplete="username" placeholder="Email address" required>
+      <label for="authPassword">Password</label>
+      <input class="cloud-auth-input" id="authPassword" type="password" autocomplete="current-password" placeholder="At least 6 characters" minlength="6" required>
+      <div class="account-dialog-actions">
+        <button class="btn primary" id="signInBtn" type="submit">Sign in</button>
+        <button class="btn" id="createAccountBtn" type="button">Create account</button>
+      </div>
+      <div class="account-divider"><span>or</span></div>
+      <button class="btn google-auth-button" id="googleSignInBtn" type="button">Continue with Google</button>
+      <p class="small account-dialog-note">Your checklist data stays private to your account unless you choose to share a checklist.</p>
+    </form>
+  </dialog>
 
   <!-- Item editor dialog. The item list itself remains outside the dialog. -->
   <dialog id="dlg">
