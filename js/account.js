@@ -96,7 +96,7 @@ function renderAccount(user) {
   $("googleDescription").textContent = hasGoogle
     ? (hasPassword
         ? "A Google account is connected. You can disconnect it and continue signing in with your email and password."
-        : "Google is your only sign-in method. Add another sign-in method before disconnecting Google.")
+        : "Google is your only sign-in method. Keep it connected to retain access; this page does not currently support adding an email/password sign-in method.")
     : "Connect a Google account to sign in to this same checklist account with Google.";
   $("googleAction").textContent = hasGoogle ? "Disconnect Google account" : "Connect Google account";
   $("googleAction").disabled = hasGoogle && !hasPassword;
