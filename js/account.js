@@ -206,6 +206,7 @@ $("addPasswordAction").addEventListener("click", async () => {
     };
     status(messages[error.code] || friendlyAuthError(error), true);
   } finally {
+    input.value = "";
     button.disabled = false;
   }
 });
