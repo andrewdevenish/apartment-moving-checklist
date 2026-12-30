@@ -130,18 +130,22 @@ if (PREVIEW_MODE) {
 }
 
 $("googleAction").addEventListener("click", async () => {
-  if (!currentUser) return;
+  const button = $("googleAction");
+  if (!currentUser || button.disabled) return;
+  button.disabled = true;
+  let successMessage = "";
   try {
     if (providersFor(currentUser).has("google.com")) {
       const result = await unlink(currentUser, "google.com");
       currentUser = result.user;
-      status("Google has been disconnected from your account.");
+      successMessage = "Google has been disconnected from your account.";
     } else {
       const result = await linkWithPopup(currentUser, new GoogleAuthProvider());
       currentUser = result.user;
-      status("Google is now connected to this account.");
+      successMessage = "Google is now connected to this account.";
     }
     renderAccount(auth.currentUser);
+    status(successMessage);
   } catch (error) {
     const messages = {
       "auth/credential-already-in-use": "That Google account is already connected to a different checklist account. No accounts or checklist data were merged.",
@@ -150,9 +154,15 @@ $("googleAction").addEventListener("click", async () => {
       "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again."
     };
     status(messages[error.code] || friendlyAuthError(error), true);
+  } finally {
+    if (currentUser) {
+      const providers = providersFor(currentUser);
+      button.disabled = providers.has("google.com") && !providers.has("password");
+    } else {
+      button.disabled = false;
+    }
   }
 });
-
 
 $("resetPassword").addEventListener("click", async () => {
   if (!currentUser?.email) return;
