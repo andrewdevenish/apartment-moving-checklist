@@ -6,25 +6,53 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Auth deletion can leave already-issued ID tokens valid briefly. This
+    // permanent marker blocks those sessions from reading or recreating data.
+    function accountActive(userId) {
+      return !exists(/databases/$(database)/documents/users/$(userId)/account/status)
+        || get(/databases/$(database)/documents/users/$(userId)/account/status).data.deleted != true;
+    }
+
     function isHouseholdMember(householdId) {
       return signedIn()
+        && accountActive(request.auth.uid)
         && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
     }
 
+    match /users/{userId}/account/{documentId} {
+      // The deleted marker is intentionally readable after account cleanup so
+      // a retry can finish Auth deletion without repeating data cleanup.
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && documentId == 'status'
+        && request.resource.data.deleted == true
+        && request.resource.data.deletedAt is timestamp
+        && request.resource.data.deletedAt == request.time
+        && request.resource.data.keys().hasOnly(['deleted', 'deletedAt']);
+      allow update: if false;
+      allow delete: if false;
+    }
+
     match /users/{userId}/checklist/{documentId} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+      allow read, write: if signedIn()
+        && request.auth.uid == userId
+        && accountActive(userId);
     }
 
     match /users/{userId}/workspaces/{documentId} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+      allow read, write: if signedIn()
+        && request.auth.uid == userId
+        && accountActive(userId);
     }
 
     match /users/{userId}/createdInvites/{token} {
       // Private index of invitations created by this account, used for
       // revocation during self-service account deletion.
-      allow read: if signedIn() && request.auth.uid == userId;
+      allow read: if signedIn() && request.auth.uid == userId && accountActive(userId);
       allow create: if signedIn()
         && request.auth.uid == userId
+        && accountActive(userId)
         && token.matches('^[a-f0-9]{64}$')
         && request.resource.data.keys().hasOnly(['workspaceId', 'createdAt'])
         && request.resource.data.workspaceId is string
@@ -35,11 +63,13 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if signedIn()
         && request.auth.uid == userId
+        && accountActive(userId)
         && !existsAfter(/databases/$(database)/documents/householdInvites/$(token));
     }
 
     match /households/{householdId} {
       allow create: if signedIn()
+        && accountActive(request.auth.uid)
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.name is string
         && request.resource.data.name.size() <= 60
@@ -49,11 +79,12 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'createdAt', 'schemaVersion', 'memberCount'])
         && request.resource.data.memberCount == 1;
 
-      // Household metadata is visible only to members and the recorded owner.
+      // Household metadata is visible only to active members and the owner.
       allow read: if signedIn()
+        && accountActive(request.auth.uid)
         && (isHouseholdMember(householdId) || resource.data.ownerUid == request.auth.uid);
 
-      allow update: if signedIn() && (
+      allow update: if signedIn() && accountActive(request.auth.uid) && (
         (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
           && request.resource.data.memberCount is int
@@ -98,10 +129,12 @@ service cloud.firestore {
       allow delete: if false;
 
       match /members/{memberUid} {
-        // Each user can read only their own membership record.
-        allow read: if signedIn() && request.auth.uid == memberUid;
+        allow read: if signedIn()
+          && accountActive(request.auth.uid)
+          && request.auth.uid == memberUid;
 
         allow create: if signedIn()
+          && accountActive(request.auth.uid)
           && request.auth.uid == memberUid
           && (
             (
@@ -139,9 +172,8 @@ service cloud.firestore {
           );
 
         allow update: if false;
-        // A member may leave; an owner may leave only as part of the
-        // account-deletion tombstone transaction above.
         allow delete: if signedIn()
+          && accountActive(request.auth.uid)
           && request.auth.uid == memberUid
           && (
             !exists(/databases/$(database)/documents/households/$(householdId))
@@ -166,6 +198,7 @@ service cloud.firestore {
         allow read: if isHouseholdMember(householdId)
           || (
             signedIn()
+            && accountActive(request.auth.uid)
             && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
           );
 
@@ -179,6 +212,7 @@ service cloud.firestore {
           )
         ) || (
           signedIn()
+          && accountActive(request.auth.uid)
           && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
           && request.resource.data.deleted == true
           && request.resource.data.items == []
@@ -194,6 +228,7 @@ service cloud.firestore {
           )
         ) || (
           signedIn()
+          && accountActive(request.auth.uid)
           && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
           && request.resource.data.deleted == true
           && request.resource.data.items == []
@@ -205,10 +240,10 @@ service cloud.firestore {
     }
 
     match /householdInvites/{token} {
-      // Invitation IDs have 256 bits of randomness; listing is never allowed.
-      allow get: if signedIn();
+      allow get: if signedIn() && accountActive(request.auth.uid);
       allow list: if false;
       allow create: if signedIn()
+        && accountActive(request.auth.uid)
         && token.matches('^[a-f0-9]{64}$')
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.workspaceId is string
@@ -228,15 +263,17 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['workspaceId', 'workspaceName', 'createdBy', 'createdAt', 'expiresAt']);
 
       allow update: if signedIn()
+        && accountActive(request.auth.uid)
         && !('usedBy' in resource.data)
         && request.resource.data.usedBy == request.auth.uid
         && request.resource.data.usedAt is timestamp
         && request.resource.data.usedAt == request.time
-        // Prevent consuming a token without also creating its membership.
         && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.role == 'member'
         && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.inviteToken == token
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
-      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
+      allow delete: if signedIn()
+        && accountActive(request.auth.uid)
+        && resource.data.createdBy == request.auth.uid;
     }
   }
 }
