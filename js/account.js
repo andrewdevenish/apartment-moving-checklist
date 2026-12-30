@@ -1,5 +1,5 @@
 import {
-  auth, db, doc, collection, getDocs, getDoc, deleteDoc,
+  PREVIEW_MODE, auth, db, doc, collection, getDocs, getDoc, deleteDoc,
   runTransaction, serverTimestamp, onAuthStateChanged, signOut,
   sendPasswordResetEmail, unlink, linkWithPopup, reauthenticateWithCredential,
   reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, deleteUser
@@ -104,18 +104,22 @@ function renderAccount(user) {
   status("Account settings loaded.");
 }
 
-onAuthStateChanged(auth, user => {
-  if (!user) {
-    renderAccount(null);
-    $("accountDetails").hidden = true;
-    $("googleCard").hidden = true;
-    $("passwordCard").hidden = true;
-    $("signOutCard").hidden = true;
-    $("deleteCard").hidden = true;
-    return;
-  }
-  renderAccount(user);
-});
+if (PREVIEW_MODE) {
+  status("Preview sandbox: account management is disabled here. Return to the live GitHub Pages site to manage your account.", true);
+} else {
+  onAuthStateChanged(auth, user => {
+    if (!user) {
+      renderAccount(null);
+      $("accountDetails").hidden = true;
+      $("googleCard").hidden = true;
+      $("passwordCard").hidden = true;
+      $("signOutCard").hidden = true;
+      $("deleteCard").hidden = true;
+      return;
+    }
+    renderAccount(user);
+  });
+}
 
 $("googleAction").addEventListener("click", async () => {
   if (!currentUser) return;
