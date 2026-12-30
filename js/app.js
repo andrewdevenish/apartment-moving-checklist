@@ -1713,6 +1713,18 @@ $("newChecklistBtn").onclick = async () => {
   }
 };
 
+$("deleteChecklistBtn").onclick = async () => {
+  const kind = activeWorkspaceId ? "shared" : "personal";
+  const id = activeWorkspaceId || activePersonalChecklistId || activeLocalChecklistId;
+  if (!id) return;
+
+  try {
+    await permanentlyDeleteChecklist(kind, id);
+  } catch (error) {
+    notify("Could not delete checklist: " + error.message);
+  }
+};
+
 $("createWorkspaceBtn").onclick = async () => {
   if (!cloudUser || !cloudReady) return notify("Wait for your current checklist to finish loading first.");
   const enteredName = prompt("Name this shared checklist:", "Moving household");
