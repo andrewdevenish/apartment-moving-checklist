@@ -109,6 +109,7 @@ let cloudWriteTimer = null;
 let applyingCloud = false;
 let pendingCloudItems = null;
 let cloudWriteInFlight = false;
+let cloudSaveError = null;
 let cloudSignOutInProgress = false;
 let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
 let activePersonalChecklistId =
@@ -757,9 +758,19 @@ function setAuthControls(signedIn) {
   const accountButton = $("accountButton");
   if (accountButton) {
     accountButton.textContent = signedIn ? "My account" : "Sign in / register";
-    accountButton.onclick = () => {
-      if (signedIn) location.href = "./account.html";
-      else $("authDialog").showModal();
+    accountButton.onclick = async () => {
+      if (!signedIn) {
+        $("authDialog").showModal();
+        return;
+      }
+
+      // Do not navigate away while a debounced cloud save is still pending.
+      await waitForCloudSave();
+      if (cloudSaveError) {
+        notify("Your latest changes could not be confirmed as synced. Stay on the checklist, resolve the sync problem, and try again.");
+        return;
+      }
+      location.href = "./account.html";
     };
   }
   $("authEmail").classList.toggle("hidden", signedIn);
@@ -982,8 +993,10 @@ function queueCloudSave() {
       }
       pendingCloudItems = null;
 
+      cloudSaveError = null;
       setCloudStatus(activeWorkspaceId ? "Shared planner is synced" : "Cloud sync is on", activeWorkspaceId ? "Your changes are saved and visible to household members." : "Your changes are saved and available on your other devices.", "Synced");
     } catch (error) {
+      cloudSaveError = error;
       setCloudStatus(
         "Cloud save failed",
         error.message,
