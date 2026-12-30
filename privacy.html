@@ -73,8 +73,10 @@
       <p><strong>Browser storage and preferences.</strong> When you use the Service, your browser
         stores signed-out checklist content and certain app preferences, such as the active
         checklist, selected workspace, and display/grouping choices. This uses browser storage
-        (including localStorage), not a separate account database. Anyone who can use your
-        unlocked browser profile may be able to see information saved there.
+        (including localStorage), not a separate account database. When you sign in, this
+        browser normally remains signed in until you sign out. Anyone who can use your
+        unlocked browser profile may be able to see locally stored checklist information or
+        use an active signed-in session. Sign out on devices you share with other people.
       </p>
 
       <p><strong>Technical information.</strong> GitHub Pages logs visitors’ IP addresses for
@@ -149,11 +151,14 @@
         everyone from the checklist header. Clearing browser storage removes the local browser
         copy, but it does not delete a signed-in cloud copy.</p>
       <p>You can permanently delete your account from the My account page. Deleting your
-        account removes your Firebase sign-in account and personal cloud checklist and tab records. Shared checklists
-        that you own are deleted for all members; shared checklists that you joined remain
-        available to the other members, and your membership is removed. Export anything you
-        want to keep before deleting your account. Firebase may require you to verify your
-        identity again before completing deletion.</p>
+        account removes your Firebase sign-in account, personal cloud checklist and tab records,
+        and checklist copies stored in the browser where you complete the deletion. Shared
+        checklists that you own are deleted for all members; the owner identifier and owner
+        membership are removed while a deletion marker is retained to prevent the checklist
+        from reappearing. Shared checklists that you joined remain available to the other
+        members, and your membership is removed. Export anything you want to keep before
+        deleting your account. Firebase may require you to verify your identity again before
+        completing deletion.
       <p>To request access to, correction of, or deletion of information that cannot be managed
         through the Service, contact the operator using the privacy contact details below.</p>
       <p>When information is deleted from the active Service, residual copies may remain for a
