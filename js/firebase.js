@@ -20,6 +20,8 @@ import {
 import {
   getFirestore,
   doc,
+  collection,
+  getDocs,
   getDoc,
   setDoc,
   deleteDoc,
@@ -56,6 +58,8 @@ export {
   linkWithPopup,
   signOut,
   doc,
+  collection,
+  getDocs,
   getDoc,
   setDoc,
   deleteDoc,
