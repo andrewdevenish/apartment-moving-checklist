@@ -151,7 +151,11 @@ service cloud.firestore {
       }
 
       match /checklist/{documentId} {
-        allow read: if isHouseholdMember(householdId);
+        allow read: if isHouseholdMember(householdId)
+          || (
+            signedIn()
+            && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+          );
         // A deletion tombstone is permanent: no member or older client can
         // overwrite it, remove it, or recreate the deleted checklist.
         allow create: if (
