@@ -134,6 +134,9 @@ service cloud.firestore {
           && request.auth.uid == memberUid
           && (
             (
+              !exists(/databases/$(database)/documents/households/$(householdId))
+            )
+            || (
               resource.data.role == 'member'
               && (
                 !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
