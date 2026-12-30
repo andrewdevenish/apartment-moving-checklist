@@ -1409,3 +1409,20 @@ dialog::backdrop {
     flex-direction:column;
   }
 }
+
+
+/* Keep the floating add action away from the checklist-tab controls on phones.
+   It becomes a bottom-corner action instead of sharing the tabs' top-right space. */
+@media(max-width:760px) {
+  body > #add.floating-add {
+    top:auto !important;
+    right:14px !important;
+    bottom:calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+    padding:11px 16px !important;
+    min-height:46px;
+    font-size:14px;
+  }
+  .wrap {
+    padding-bottom:104px;
+  }
+}
