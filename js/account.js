@@ -1,7 +1,7 @@
 import {
   PREVIEW_MODE, auth, db, doc, collection, getDocs, getDoc, deleteDoc,
   runTransaction, serverTimestamp, onAuthStateChanged, signOut,
-  sendPasswordResetEmail, unlink, linkWithPopup, reauthenticateWithCredential,
+  sendPasswordResetEmail, unlink, linkWithPopup, linkWithCredential, reauthenticateWithCredential,
   reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, deleteUser
 } from "./firebase.js";
 
@@ -104,11 +104,12 @@ function renderAccount(user) {
   $("googleDescription").textContent = hasGoogle
     ? (hasPassword
         ? "A Google account is connected. You can disconnect it and continue signing in with your email and password."
-        : "Google is your only sign-in method. Keep it connected to retain access; this page does not currently support adding an email/password sign-in method.")
+        : "Google is your only sign-in method. Add a password before disconnecting Google.")
     : "Connect a Google account to sign in to this same checklist account with Google.";
   $("googleAction").textContent = hasGoogle ? "Disconnect Google account" : "Connect Google account";
   $("googleAction").disabled = hasGoogle && !hasPassword;
   $("passwordCard").hidden = !hasPassword;
+  $("addPasswordCard").hidden = !(hasGoogle && !hasPassword);
   status("Account settings loaded.");
 }
 
@@ -121,6 +122,7 @@ if (PREVIEW_MODE) {
       $("accountDetails").hidden = true;
       $("googleCard").hidden = true;
       $("passwordCard").hidden = true;
+      $("addPasswordCard").hidden = true;
       $("signOutCard").hidden = true;
       $("deleteCard").hidden = true;
       return;
@@ -161,6 +163,37 @@ $("googleAction").addEventListener("click", async () => {
     } else {
       button.disabled = false;
     }
+  }
+});
+
+$("addPasswordAction").addEventListener("click", async () => {
+  if (!currentUser || !currentUser.email) return;
+  const button = $("addPasswordAction");
+  const input = $("newAccountPassword");
+  const password = input.value;
+  if (password.length < 8) {
+    status("Use a password with at least eight characters.", true);
+    input.focus();
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    const credential = EmailAuthProvider.credential(currentUser.email, password);
+    const result = await linkWithCredential(currentUser, credential);
+    currentUser = result.user;
+    input.value = "";
+    renderAccount(auth.currentUser);
+    status("Email and password sign-in has been added. You can now disconnect Google if you choose.");
+  } catch (error) {
+    const messages = {
+      "auth/provider-already-linked": "This account already has an email/password sign-in method.",
+      "auth/credential-already-in-use": "That email/password credential is already linked to another account. No accounts or checklist data were merged.",
+      "auth/weak-password": "Choose a stronger password with at least eight characters."
+    };
+    status(messages[error.code] || friendlyAuthError(error), true);
+  } finally {
+    button.disabled = false;
   }
 });
 
