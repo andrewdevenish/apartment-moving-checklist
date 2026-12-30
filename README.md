@@ -56,11 +56,15 @@ Additional personal checklists use separate documents at
 `updatedAt`, and `schemaVersion` fields and may also include a display `name`
 and a checklist `type`.
 
-The private tab index at `users/{userId}/workspaces/index` stores checklist IDs,
-names, type identifiers, shared-workspace IDs, and closed-tab state. It does not
-contain checklist item data. The current supported type is `moving`; its
-registry and browser collection helpers live in `js/checklists.js`. New personal
-checklists are initialized from the same generic starter list shown to new users.
+The per-user tab metadata is kept separately from item content:
+`users/{userId}/workspaces/index` stores shared checklist IDs and names;
+`users/{userId}/workspaces/personal-checklists` stores personal checklist IDs,
+names, and type identifiers; and
+`users/{userId}/workspaces/closed-tabs` stores that user's closed-tab state.
+None of these index documents contains checklist items. The current supported
+type is `moving`; its registry and browser collection helpers live in
+`js/checklists.js`. New personal checklists are initialized from the same
+generic starter list shown to new users.
 
 ## Development notes
 
@@ -76,7 +80,7 @@ checklists are initialized from the same generic starter list shown to new users
 
 The app opens with a general-purpose moving checklist for new visitors. Existing saved personal checklists are preserved and are never replaced by the public starter list. The app supports separate personal checklists and optional shared household checklists. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
 
-Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The personal checklist path remains unchanged. Each user's shared-tab index is stored at `users/{userId}/workspaces/index`; it contains shared checklist IDs and display names only. Household checklist data remains in each household's own checklist document.
+Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The legacy personal checklist path remains unchanged. Each user's shared-tab index is stored at `users/{userId}/workspaces/index`; it contains shared checklist IDs and display names only. Personal checklist metadata and closed-tab state use separate private documents so older clients cannot overwrite the new tab data. Household checklist data remains in each household's own checklist document.
 
 ### Firestore security rules
 
@@ -95,6 +99,10 @@ A household invitation expires after seven days and can be redeemed once by one 
 - **Signed in — personal:** each personal checklist is stored in its own
   Firestore document under `users/{userId}/checklist/{checklistId}`. Existing
   personal data in the legacy `current` document is preserved.
+- **Signed-in tab metadata:** personal checklist names and IDs are stored in
+  `users/{userId}/workspaces/personal-checklists`; closed/open state is stored
+  in `users/{userId}/workspaces/closed-tabs`. The older shared index remains
+  separate. These documents contain metadata, not checklist item content.
 - **Signed in — shared:** checklist items remain in
   `households/{householdId}/checklist/current` and are available to that
   household's members. Removing a shared tab only removes it from the current
