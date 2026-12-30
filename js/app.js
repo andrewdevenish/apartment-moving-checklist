@@ -587,6 +587,28 @@ async function createPersonalChecklist(name) {
   }
 }
 
+/** Remove a globally deleted shared checklist from this account's private tab index. */
+async function removeSharedChecklistFromAccount(id) {
+  workspaceEntries = workspaceEntries.filter(item => item.id !== id);
+  closedTabIds.delete(checklistTabKey("shared", id));
+  await Promise.all([
+    saveAccountIndex(cloudUser, { workspaces: workspaceEntries }),
+    saveClosedTabIds(cloudUser)
+  ]);
+
+  if (activeWorkspaceId === id) {
+    activeWorkspaceId = null;
+    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    if (cloudUnsubscribe) {
+      cloudUnsubscribe();
+      cloudUnsubscribe = null;
+    }
+    await connectCloud(cloudUser);
+  } else {
+    renderWorkspaceTabs();
+  }
+}
+
 /** Remove a personal checklist permanently or remove a shared tab from this account. */
 async function permanentlyDeleteChecklist(kind, id) {
   const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
@@ -594,34 +616,24 @@ async function permanentlyDeleteChecklist(kind, id) {
 
   if (kind === "shared") {
     const confirmed = window.confirm(
-      `Remove "${entry.name}" from your checklist tabs? Other household members will keep access to the shared checklist.`
+      `Permanently delete "${entry.name}" for everyone? All household members will lose access to this shared checklist and its contents. This cannot be undone.`
     );
     if (!confirmed) return;
 
-    workspaceEntries = workspaceEntries.filter(item => item.id !== id);
-    closedTabIds.delete(checklistTabKey("shared", id));
-    await Promise.all([
-      saveAccountIndex(cloudUser, { workspaces: workspaceEntries }),
-      saveClosedTabIds(cloudUser)
-    ]);
+    await waitForCloudSave();
+    // Keep a tombstone instead of removing the document. This prevents another
+    // signed-in device from mistaking a missing shared document for a new one.
+    await setDoc(checklistRef(db, id), {
+      name: entry.name,
+      type: entry.type || DEFAULT_CHECKLIST_TYPE,
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      schemaVersion: 1
+    });
 
-    if (activeWorkspaceId === id) {
-      activeWorkspaceId = null;
-      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-      const remaining = getChecklistEntries();
-      const fallback = remaining.find(item => !item.closed) ||
-        remaining.find(item => item.kind === "personal") || remaining[0];
-      if (fallback) {
-        if (fallback.closed) await reopenChecklist(fallback.kind, fallback.id);
-        else await switchChecklist(fallback.kind, fallback.id);
-      } else {
-        await createPersonalChecklist(DEFAULT_CHECKLIST_NAME);
-      }
-    } else {
-      renderWorkspaceTabs();
-    }
-
-    notify("Shared checklist removed from your tabs. Other members still have access.");
+    await removeSharedChecklistFromAccount(id);
+    notify("Shared checklist permanently deleted for everyone.");
     return;
   }
 
@@ -782,6 +794,12 @@ async function connectCloud(user) {
     const reference = cloudDocument();
     const firstSnapshot = await getDoc(reference);
 
+    if (activeWorkspaceId && (!firstSnapshot.exists() || firstSnapshot.data()?.deleted === true)) {
+      const deletedId = activeWorkspaceId;
+      await removeSharedChecklistFromAccount(deletedId);
+      return;
+    }
+
     if (!firstSnapshot.exists()) {
       // The first signed-in device seeds the account. Use the device with the
       // most up-to-date local checklist when setting up cloud sync for the first time.
@@ -821,6 +839,10 @@ async function connectCloud(user) {
     cloudUnsubscribe = onSnapshot(
       reference,
       snapshot => {
+        if (activeWorkspaceId && (!snapshot.exists() || snapshot.data()?.deleted === true)) {
+          void removeSharedChecklistFromAccount(activeWorkspaceId);
+          return;
+        }
         if (!snapshot.exists()) return;
 
         const remoteItems = snapshot.data().items;
@@ -878,6 +900,9 @@ function queueCloudSave() {
         // Merge local edits against the latest server version in a transaction.
         const mergedItems = await runTransaction(db, async transaction => {
           const latest = await transaction.get(cloudDocument());
+          if (latest.exists() && latest.data().deleted === true) {
+            throw new Error("This shared checklist has been deleted by a household member.");
+          }
           const remoteItems = latest.exists() && Array.isArray(latest.data().items) ? latest.data().items.map(normalizeItem) : [];
           const merged = mergeItems(baseCloudItems || [], data, remoteItems);
           transaction.set(cloudDocument(), {
