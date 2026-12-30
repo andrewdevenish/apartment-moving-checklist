@@ -518,15 +518,14 @@ async function closeChecklist(kind, id) {
 
   if (!wasActive) return;
 
-  const nextOpen = getChecklistEntries().find(entry => !entry.closed);
-  if (nextOpen) {
-    await switchChecklist(nextOpen.kind, nextOpen.id);
-    return;
+  const remaining = getChecklistEntries();
+  const primary = remaining.find(entry => entry.kind === "personal") || remaining[0];
+  if (primary) {
+    // Keep the first-created personal checklist as the fallback when every tab
+    // has been closed, rather than silently creating another checklist.
+    if (primary.closed) await reopenChecklist(primary.kind, primary.id);
+    else await switchChecklist(primary.kind, primary.id);
   }
-
-  // Closing the last tab returns the user to a fresh starter checklist, just
-  // like opening a new browser tab, while the closed checklist remains restorable.
-  await createPersonalChecklist(nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME));
 }
 
 /** Reopen a closed checklist and make it the currently selected tab. */
@@ -591,7 +590,7 @@ async function createPersonalChecklist(name) {
 /** Remove a personal checklist permanently or remove a shared tab from this account. */
 async function permanentlyDeleteChecklist(kind, id) {
   const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
-  if (!entry || !entry.closed) return;
+  if (!entry) return;
 
   if (kind === "shared") {
     const confirmed = window.confirm(
@@ -609,9 +608,15 @@ async function permanentlyDeleteChecklist(kind, id) {
     if (activeWorkspaceId === id) {
       activeWorkspaceId = null;
       localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-      const nextOpen = getChecklistEntries().find(item => !item.closed);
-      if (nextOpen) await switchChecklist(nextOpen.kind, nextOpen.id);
-      else await createPersonalChecklist(nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME));
+      const remaining = getChecklistEntries();
+      const fallback = remaining.find(item => !item.closed) ||
+        remaining.find(item => item.kind === "personal") || remaining[0];
+      if (fallback) {
+        if (fallback.closed) await reopenChecklist(fallback.kind, fallback.id);
+        else await switchChecklist(fallback.kind, fallback.id);
+      } else {
+        await createPersonalChecklist(DEFAULT_CHECKLIST_NAME);
+      }
     } else {
       renderWorkspaceTabs();
     }
@@ -638,11 +643,14 @@ async function permanentlyDeleteChecklist(kind, id) {
     await saveClosedTabIds(cloudUser);
 
     if (wasActive) {
-      const nextOpen = getChecklistEntries().find(item => !item.closed);
-      if (nextOpen) {
-        await switchChecklist(nextOpen.kind, nextOpen.id);
+      const remaining = getChecklistEntries();
+      const fallback = remaining.find(item => !item.closed) ||
+        remaining.find(item => item.kind === "personal") || remaining[0];
+      if (fallback) {
+        if (fallback.closed) await reopenChecklist(fallback.kind, fallback.id);
+        else await switchChecklist(fallback.kind, fallback.id);
       } else {
-        await createPersonalChecklist(nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME));
+        await createPersonalChecklist(DEFAULT_CHECKLIST_NAME);
       }
     } else {
       renderWorkspaceTabs();
@@ -653,15 +661,17 @@ async function permanentlyDeleteChecklist(kind, id) {
     localChecklistStore.closedIds = [...localClosedIds];
 
     if (wasActive) {
-      const nextOpen = getChecklistEntries().find(item => !item.closed);
-      if (nextOpen) {
-        activeLocalChecklistId = nextOpen.id;
-        localChecklistStore.activeId = nextOpen.id;
-        data = nextOpen.items.map(normalizeItem);
+      const remaining = getChecklistEntries();
+      const fallback = remaining.find(item => !item.closed) ||
+        remaining.find(item => item.kind === "personal") || remaining[0];
+      if (fallback) {
+        localClosedIds.delete(checklistTabKey(fallback.kind, fallback.id));
+        localChecklistStore.closedIds = [...localClosedIds];
+        activeLocalChecklistId = fallback.id;
+        localChecklistStore.activeId = fallback.id;
+        data = fallback.items.map(normalizeItem);
       } else {
-        const fresh = createChecklistRecord(
-          nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME)
-        );
+        const fresh = createChecklistRecord(DEFAULT_CHECKLIST_NAME);
         localChecklistStore.checklists.push(fresh);
         activeLocalChecklistId = fresh.id;
         localChecklistStore.activeId = fresh.id;
