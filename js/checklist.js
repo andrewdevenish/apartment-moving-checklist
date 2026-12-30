@@ -216,6 +216,11 @@ function createStarterItem(row, index) {
   };
 }
 
+/** Build a fresh copy of the public starter checklist for a new checklist tab. */
+export function createStarterChecklist() {
+  return SEED_ITEMS.map(createStarterItem);
+}
+
 /**
  * Load a checklist without mixing public starter content into saved data.
  *
@@ -237,7 +242,7 @@ export function loadChecklist() {
 
   // Only an empty/new browser receives the public starter checklist.
   if (!savedItems) {
-    return SEED_ITEMS.map(createStarterItem);
+    return createStarterChecklist();
   }
 
   // Preserve every existing item, ID, status, note, category, and cost.

@@ -22,6 +22,7 @@ import {
   doc,
   getDoc,
   setDoc,
+  deleteDoc,
   onSnapshot,
   runTransaction,
   serverTimestamp
@@ -57,6 +58,7 @@ export {
   doc,
   getDoc,
   setDoc,
+  deleteDoc,
   onSnapshot,
   runTransaction,
   serverTimestamp

@@ -13,7 +13,8 @@ cross-device synchronization.
 │   └── styles.css      # Theme, layout, responsive rules, and print styles
 ├── js/
 │   ├── app.js          # Page rendering, UI events, local/cloud coordination
-│   ├── checklist.js    # Starter items, statuses, item normalization, local loading
+│   ├── checklist.js    # Starter items, statuses, item normalization, legacy loading
+│   ├── checklists.js   # Checklist collections, browser storage, and future type metadata
 │   ├── grouping.js     # Group labels, group ordering, saved view preferences
 │   ├── costs.js        # CAD formatting, totals, and cost-field event handling
 │   ├── drag.js         # Same-category pointer and button-based reordering
@@ -48,10 +49,22 @@ cross-device synchronization.
 The app imports small helpers from the feature modules. There is no build step or
 package manager: GitHub Pages can serve these files directly.
 
-The browser storage key and Firestore document path are intentionally unchanged.
-Checklist records continue to be stored at
-`users/{userId}/checklist/current`, with the existing `items`, `updatedAt`,
-and `schemaVersion` fields. This refactor changes organization, not the data model.
+The original personal checklist remains at
+`users/{userId}/checklist/current`, so existing accounts do not need a data move.
+Additional personal checklists use separate documents at
+`users/{userId}/checklist/{checklistId}`. Each document keeps its `items`,
+`updatedAt`, and `schemaVersion` fields and may also include a display `name`
+and a checklist `type`.
+
+The per-user tab metadata is kept separately from item content:
+`users/{userId}/workspaces/index` stores shared checklist IDs and names;
+`users/{userId}/workspaces/personal-checklists` stores personal checklist IDs,
+names, and type identifiers; and
+`users/{userId}/workspaces/closed-tabs` stores that user's closed-tab state.
+None of these index documents contains checklist items. The current supported
+type is `moving`; its registry and browser collection helpers live in
+`js/checklists.js`. New personal checklists are initialized from the same
+generic starter list shown to new users.
 
 ## Development notes
 
@@ -67,10 +80,40 @@ and `schemaVersion` fields. This refactor changes organization, not the data mod
 
 The app opens with a general-purpose moving checklist for new visitors. Existing saved personal checklists are preserved and are never replaced by the public starter list. The app supports separate personal checklists and optional shared household checklists. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
 
-Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The personal checklist path remains unchanged. Each user's shared-tab index is stored at `users/{userId}/workspaces/index`; it contains shared checklist IDs and display names only. Household checklist data remains in each household's own checklist document.
+Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The legacy personal checklist path remains unchanged. Each user's shared-tab index is stored at `users/{userId}/workspaces/index`; it contains shared checklist IDs and display names only. Personal checklist metadata and closed-tab state use separate private documents so older clients cannot overwrite the new tab data. Household checklist data remains in each household's own checklist document.
 
 ### Firestore security rules
 
 Paste the contents of firestore.rules into Firebase Console, under Firestore Database → Rules, and publish. The rules preserve per-user access to existing personal checklists and restrict household documents to signed-in members. Do not replace the rules with public read/write access.
 
 A household invitation expires after seven days and can be redeemed once by one account. Redemption creates the membership and marks the invitation as used in the same Firestore transaction; the security rules require both writes. A person must sign in before joining. The invitation token is private and should only be sent to the intended household member.
+
+
+## Checklist storage and privacy
+
+- **Signed out:** checklist item data is stored in browser `localStorage`. It is
+  specific to that browser profile and does not automatically move to another
+  device. The multi-checklist collection uses `apartmentMovingChecklists.v1`;
+  the original `apartmentMoveMaster.v5` key remains as a compatibility/recovery
+  copy for the active checklist.
+- **Signed in — personal:** each personal checklist is stored in its own
+  Firestore document under `users/{userId}/checklist/{checklistId}`. Existing
+  personal data in the legacy `current` document is preserved.
+- **Signed-in tab metadata:** personal checklist names and IDs are stored in
+  `users/{userId}/workspaces/personal-checklists`; closed/open state is stored
+  in `users/{userId}/workspaces/closed-tabs`. The older shared index remains
+  separate. These documents contain metadata, not checklist item content.
+- **Signed in — shared:** checklist items remain in
+  `households/{householdId}/checklist/current` and are available to that
+  household's members. Removing a shared tab only removes it from the current
+  user's index; it does not delete data for other members.
+- **Public GitHub repository:** the repository contains application source,
+  generic starter checklist content, and public Firebase web-app configuration.
+  It does not contain users' personal checklist documents or browser storage.
+  The deployed Firestore security rules must match `firestore.rules` so personal
+  documents stay restricted to their signed-in owner.
+
+Closing a tab hides it without deleting its data. Closed personal checklists can
+be reopened or permanently deleted from the **Closed** menu. When the last open
+tab is closed, a fresh starter checklist is opened automatically. Every new
+personal checklist starts from the public moving-checklist template.
