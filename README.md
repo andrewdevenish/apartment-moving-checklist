@@ -117,3 +117,11 @@ Closing a tab hides it without deleting its data. Closed personal checklists can
 be reopened or permanently deleted from the **Closed** menu. When the last open
 tab is closed, a fresh starter checklist is opened automatically. Every new
 personal checklist starts from the public moving-checklist template.
+
+## Public privacy policy
+
+The visitor-facing privacy notice is published at `privacy.html` and linked from the
+footer of the checklist. Keep it accurate whenever authentication, local/browser
+storage, Firestore data, shared-list behaviour, hosting, analytics, advertising, or
+other third-party services change. The policy currently contains a placeholder for a
+monitored privacy contact email; replace it before publicly promoting the Service.

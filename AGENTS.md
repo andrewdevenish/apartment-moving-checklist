@@ -93,3 +93,9 @@ Browser-only checklists use the local collection key
 `apartmentMovingChecklists.v1`. The current checklist type is `moving`; extend
 the type registry in `js/checklists.js` when a future checklist family is
 explicitly introduced. Never copy item content into the public repository.
+
+## Privacy policy maintenance
+- The public privacy policy is `privacy.html`; keep its descriptions aligned with the live application and its actual Firebase configuration/rules.
+- Any change that adds data collection, new account fields, integrations, analytics, advertising, sharing, or retention behaviour must include a privacy-policy review before deployment.
+- Do not claim that cloud checklist content is end-to-end encrypted. Firebase administrator access can expose cloud records to project administrators.
+- Never copy user checklist contents, account data, invitation tokens, or private records into the public repository, issues, test fixtures, or screenshots.

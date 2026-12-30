@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1e39">
+  <meta name="description" content="Privacy policy for Apartment Moving Checklist. Learn what information is stored, how it is used, and how to make a privacy request.">
+  <title>Privacy Policy | Apartment Moving Checklist</title>
+  <link rel="stylesheet" href="./css/styles.css">
+  <link rel="icon" type="image/webp" href="./assets/moving-logo.webp">
+</head>
+<body>
+  <div class="privacy-page">
+    <header class="privacy-header">
+      <a class="privacy-brand" href="./index.html">
+        <img src="./assets/moving-logo.webp" alt="">
+        <span>Apartment Moving Checklist</span>
+      </a>
+      <a class="privacy-home-link" href="./index.html">Back to checklist</a>
+    </header>
+
+    <main class="privacy-card">
+      <h1>Privacy Policy</h1>
+      <p class="privacy-meta">Effective date: December 29, 2026</p>
+      <p>
+        This policy explains how Apartment Moving Checklist (“the Service”) handles
+        information when you visit or use the website at
+        <a href="https://andrewdevenish.github.io/apartment-moving-checklist/">andrewdevenish.github.io/apartment-moving-checklist</a>.
+        It applies to the website, browser-based checklist, accounts, and optional shared checklists.
+      </p>
+
+      <div class="privacy-summary">
+        <strong>At a glance</strong>
+        <ul>
+          <li>When you are signed out, your checklist is saved in your browser on that device.</li>
+          <li>When you sign in, your personal checklist is saved in Google Firebase. Shared checklist content is available to the people in that household.</li>
+          <li>The Service does not currently use advertising trackers, sell personal information, or run its own analytics.</li>
+          <li>The site operator has administrator-level access to the Firebase project and may technically be able to access cloud-stored checklist information. The operator does not routinely inspect individual users’ lists.</li>
+        </ul>
+      </div>
+
+      <h2>1. Who operates the Service</h2>
+      <p>
+        The Service is an independently maintained project. It is hosted using GitHub Pages
+        and uses Google Firebase for optional accounts and cloud synchronization. It is not
+        operated by GitHub or Google.
+      </p>
+
+      <h2>2. Information the Service handles</h2>
+      <p><strong>Checklist information you enter.</strong> This can include item or task names,
+        categories, statuses, priorities, quantities, estimated costs, notes, custom checklist
+        names, household names, and item ordering. The Service does not require you to enter
+        your real name, home address, payment details, or other identifying details in a checklist.
+        Notes are free text, however, so avoid putting sensitive or confidential information in them.</p>
+
+      <p><strong>Account information.</strong> If you create an account or sign in, Firebase
+        Authentication processes your account identifier and email address. If you choose Google
+        sign-in, Google may provide basic profile information such as your email address and
+        display name, along with provider identifiers. Email/password credentials are handled by
+        Firebase Authentication; the site operator does not receive or store your plaintext password.
+      </p>
+
+      <p><strong>Shared checklist and invitation information.</strong> When you create or join a
+        shared checklist, the Service stores information needed to operate that household, such as
+        its name, member account identifiers, membership roles, and checklist contents. Invitation
+        records include a secret token, the creating account, the household identifier, and
+        creation, expiry, and redemption information. Invitations are designed to be single-use
+        and valid for seven days. Expired invitation records may remain in the database until
+        removed as part of maintenance. Treat an invitation link as private and share it only
+        with the person you intend to invite.
+      </p>
+
+      <p><strong>Browser storage and preferences.</strong> When you use the Service, your browser
+        stores signed-out checklist content and certain app preferences, such as the active
+        checklist, selected workspace, and display/grouping choices. This uses browser storage
+        (including localStorage), not a separate account database. Anyone who can use your
+        unlocked browser profile may be able to see information saved there.
+      </p>
+
+      <p><strong>Technical information.</strong> GitHub Pages logs visitors’ IP addresses for
+        security purposes. Google/Firebase may also process technical, diagnostic, and service
+        information needed to provide authentication, database, and security services. The
+        application itself does not currently include a separate analytics or advertising tracker.
+      </p>
+
+      <h2>3. Where information is stored</h2>
+      <p><strong>When you are signed out:</strong> checklist content is stored in the local
+        storage of the browser you are using. It does not automatically sync to another device.
+        Clearing that browser’s site data, using a different browser profile, or losing access to
+        the device may make the local checklist unavailable. Export a backup if you need a separate copy.
+      </p>
+
+      <p><strong>When you are signed in:</strong> personal checklist documents and related
+        checklist-tab metadata are stored in Cloud Firestore under your account. The application’s
+        Firestore rules are intended to restrict personal checklist access to the signed-in owner.
+        Shared checklist documents are stored separately and are available to signed-in members
+        of that household. Each member of a shared checklist may be able to see and change its
+        contents, including notes and estimated costs.
+      </p>
+
+      <p>Removing a shared checklist tab from your own list does not delete the shared checklist
+        or remove other members’ access. Permanently deleting a personal checklist is different:
+        it removes that personal checklist from the Service’s active cloud storage.</p>
+
+      <h2>4. Why information is used</h2>
+      <p>Information is used only to provide and maintain the features you choose to use:
+        saving and displaying checklists, syncing them between your devices, authenticating
+        accounts, creating and managing shared households and invitations, keeping the Service
+        secure, diagnosing problems, responding to support or privacy requests, and meeting
+        applicable legal obligations.</p>
+      <p>The Service does not currently sell personal information, use checklist content for
+        advertising, build advertising profiles, or intentionally disclose checklist content
+        to data brokers.</p>
+
+      <h2>5. Service providers and disclosure</h2>
+      <p>The Service relies on these providers:</p>
+      <ul>
+        <li><strong>GitHub Pages</strong> hosts the website. GitHub records visitor IP addresses
+          for security purposes. See the
+          <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages data-collection notice</a>
+          and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement">GitHub Privacy Statement</a>.</li>
+        <li><strong>Google Firebase Authentication</strong> provides account creation and sign-in,
+          including the optional Google sign-in flow.</li>
+        <li><strong>Google Cloud Firestore</strong> stores signed-in personal and shared checklist
+          information and related account/workspace records.</li>
+      </ul>
+      <p>These providers process information to supply their services under their own terms and
+        privacy practices. See
+        <a href="https://firebase.google.com/support/privacy">Firebase privacy and security information</a>
+        and <a href="https://policies.google.com/privacy">Google’s Privacy Policy</a>.
+        Information may also be disclosed where reasonably necessary to address security incidents,
+        protect users or the Service, or comply with a valid legal requirement. Shared checklist
+        information is disclosed to the members of that shared household through the Service.</p>
+
+      <h2>6. Processing outside your country</h2>
+      <p>Google states that Firebase Authentication is operated from data centres in the United
+        States. Firestore and other Google services may process or store information in locations
+        outside Canada, depending on the service and database configuration. GitHub may also
+        process hosting and security information in the jurisdictions where it operates. As a
+        result, information may be subject to the laws of those jurisdictions.</p>
+
+      <h2>7. Access, correction, export, and deletion</h2>
+      <p>You can view and edit checklist information in the Service and use the Export backup
+        feature to create a copy for yourself. You can permanently delete a personal checklist
+        from the Closed checklist menu. Clearing browser storage removes the local browser copy,
+        but it does not delete a signed-in cloud copy.</p>
+      <p>The Service does not currently provide a self-serve control to delete your Firebase
+        account. To request access to, correction of, or deletion of account or cloud information,
+        contact the operator using the privacy contact details below. Shared information may
+        also be held in a household checklist used by other members, so a request involving a
+        shared checklist may require review to avoid deleting information those members still use.
+      </p>
+      <p>When information is deleted from the active Service, residual copies may remain for a
+        limited time in provider-managed backups, logs, or security records, subject to the
+        providers’ retention practices and applicable law. Backups you exported or downloaded
+        are under your control and are not deleted by deleting a checklist from the Service.</p>
+
+      <h2>8. Security and administrator access</h2>
+      <p>The website uses HTTPS, and Google states that Firebase encrypts data in transit and
+        encrypts supported services, including Firebase Authentication and Cloud Firestore, at
+        rest. The application also uses Firebase Authentication and Firestore security rules to
+        control access. These safeguards reduce risk but cannot guarantee that information will
+        never be accessed, lost, or disclosed improperly.</p>
+      <p><strong>Cloud checklist content is not end-to-end encrypted by this application.</strong>
+        The site operator owns or administers the Firebase project and may technically be able
+        to access cloud-stored records through the Firebase console or other privileged
+        administrator access. Firestore security rules restrict ordinary access through the
+        application; they do not prevent a project administrator from using privileged access.
+        The operator does not routinely inspect individual users’ checklists and will access
+        personal content only when reasonably necessary for support requested by a user,
+        security, troubleshooting, service maintenance, or a legal obligation.</p>
+
+      <h2>9. Children</h2>
+      <p>The Service is a general household planning tool and is not designed to collect
+        information from children. Please do not knowingly create an account for a child or
+        enter a child’s sensitive personal information into a checklist.</p>
+
+      <h2>10. Changes to this policy</h2>
+      <p>This policy may be updated when the Service or its data practices change. The current
+        version will be posted on this page with a revised effective date. Material changes
+        should be reviewed before continuing to use the Service.</p>
+
+      <h2>11. Privacy contact</h2>
+      <p>For privacy questions or requests, contact the site operator at:</p>
+      <p class="privacy-contact"><strong>[ADD A MONITORED PRIVACY CONTACT EMAIL ADDRESS BEFORE PUBLICLY PROMOTING THE SERVICE]</strong></p>
+      <p>Please do not post account details, invitation links, checklist contents, or other
+        personal information in public GitHub issues or discussions.</p>
+    </main>
+
+    <footer class="site-footer">
+      <p class="footer">Apartment Moving Checklist · Privacy information for people using this site.</p>
+      <a class="site-footer-link" href="./privacy.html" aria-current="page">Privacy Policy</a>
+      <a class="site-footer-link" href="./index.html">Checklist home</a>
+    </footer>
+  </div>
+</body>
+</html>
