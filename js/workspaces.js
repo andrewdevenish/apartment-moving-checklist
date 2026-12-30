@@ -5,7 +5,7 @@
  * Invitation tokens contain 256 bits of randomness and live in the URL fragment,
  * which is not sent to the hosting server in HTTP requests.
  */
-import { doc, setDoc, serverTimestamp, runTransaction } from "./firebase.js";
+import { doc, getDoc, setDoc, serverTimestamp, runTransaction } from "./firebase.js";
 import { DEFAULT_CHECKLIST_TYPE } from "./checklists.js";
 
 export const WORKSPACE_STORAGE_KEY = "apartmentMovingSharedWorkspaceId";
@@ -53,6 +53,10 @@ export async function createHousehold(db, user, items, name = "Moving household"
 
 /** Create an invitation that expires after seven days. */
 export async function createInvite(db, user, workspaceId) {
+  const sharedChecklist = await getDoc(checklistRef(db, workspaceId));
+  if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true) {
+    throw new Error("This shared checklist has been deleted.");
+  }
   const token = createToken();
   await setDoc(doc(db, "householdInvites", token), {
     workspaceId,
@@ -80,6 +84,11 @@ export async function acceptInvite(db, user, token) {
     const expiry = invite.expiresAt?.toDate?.();
     if (!invite.workspaceId || !expiry || expiry <= new Date()) {
       throw new Error("This invitation has expired or is invalid.");
+    }
+
+    const sharedChecklist = await transaction.get(checklistRef(db, invite.workspaceId));
+    if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true) {
+      throw new Error("This shared checklist has been deleted.");
     }
 
     const membershipReference = memberRef(db, invite.workspaceId, user.uid);
