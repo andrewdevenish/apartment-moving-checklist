@@ -216,6 +216,11 @@ function createStarterItem(row, index) {
   };
 }
 
+/** Build a fresh copy of the public starter checklist for a new checklist tab. */
+export function createStarterChecklist() {
+  return SEED_ITEMS.map(createStarterItem);
+}
+
 /**
  * Load a checklist without mixing public starter content into saved data.
  *
@@ -224,12 +229,6 @@ function createStarterItem(row, index) {
  * reset, or replaced with the public starter list. Cloud accounts continue to
  * load their own saved document through app.js.
  */
-/** Build a fresh copy of the public starter checklist for a new checklist tab. */
-export function createStarterChecklist() {
-  return SEED_ITEMS.map(createStarterItem);
-}
-
-/** Load the legacy single-checklist format for existing browsers. */
 export function loadChecklist() {
   let savedItems = safeLoad(STORAGE_KEY);
 
