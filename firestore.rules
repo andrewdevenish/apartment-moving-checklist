@@ -29,6 +29,11 @@ service cloud.firestore {
     match /households/{householdId} {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.schemaVersion == 1
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'createdAt', 'schemaVersion', 'memberCount'])
         && request.resource.data.memberCount == 1;
       // This document contains household metadata only. Checklist contents
