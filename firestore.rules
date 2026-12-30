@@ -23,9 +23,19 @@ service cloud.firestore {
     match /households/{householdId} {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'createdAt', 'schemaVersion']);
-      allow read: if isHouseholdMember(householdId);
-      allow update, delete: if false;
+        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'createdAt', 'schemaVersion', 'memberCount'])
+        && request.resource.data.memberCount == 1;
+      allow read: if signedIn();
+      allow update: if signedIn()
+        && getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+        && request.resource.data.memberCount is int
+        && request.resource.data.memberCount <= 10
+        && (
+          ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
+          || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
+        );
+      allow delete: if false;
 
       match /members/{memberUid} {
         // A user may inspect their own membership record before accepting again.
@@ -49,6 +59,12 @@ service cloud.firestore {
               // Membership creation and invite consumption must be atomic.
               && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.usedBy == request.auth.uid
               && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.usedAt is timestamp
+              && getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount <= 10
+              && (
+                !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
+                || getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount
+                  == get(/databases/$(database)/documents/households/$(householdId)).data.memberCount + 1
+              )
             )
           );
 
