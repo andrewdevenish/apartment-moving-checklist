@@ -96,6 +96,15 @@ h1 {
   flex-wrap:wrap;
   gap:8px
 }
+.delete-current-checklist {
+  border-color:#e7b6b6;
+  color:#a52222;
+  background:#fff7f7;
+}
+.delete-current-checklist:hover {
+  border-color:#c94a4a;
+  background:#ffeded;
+}
 
 /* Keep the primary action visible and fixed independently of page layout. */
 body > #add.floating-add {
