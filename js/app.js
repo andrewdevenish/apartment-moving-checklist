@@ -601,8 +601,10 @@ async function removeSharedChecklistFromAccount(id) {
     ]);
 
     if (activeWorkspaceId === id) {
-      // Discard any not-yet-started shared save so it cannot be redirected to
-      // the personal checklist while the app switches away from the deleted one.
+      // Let any in-flight save finish against the shared document before
+      // changing the active workspace, so it cannot be redirected to personal data.
+      await waitForCloudSave();
+      if (activeWorkspaceId !== id) return;
       if (cloudWriteTimer) {
         clearTimeout(cloudWriteTimer);
         cloudWriteTimer = null;
