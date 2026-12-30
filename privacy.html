@@ -72,9 +72,18 @@
 
       <p><strong>Browser storage and preferences.</strong> When you use the Service, your browser
         stores signed-out checklist content and certain app preferences, such as the active
-        checklist, selected workspace, and display/grouping choices. This uses browser storage
-        (including localStorage), not a separate account database. Anyone who can use your
-        unlocked browser profile may be able to see information saved there.
+        checklist, selected workspace, project navigation, and display/grouping choices. This uses
+        browser storage (including localStorage), not a separate account database. Anyone who can
+        use your unlocked browser profile may be able to see information saved there.
+      </p>
+
+      <p><strong>Project organization.</strong> Projects store project names and references that
+        identify which organizational tools appear inside each project. The current references are
+        for personal or shared checklists; checklist contents remain in their existing storage
+        locations. When signed in, project organization is stored in private workspace metadata
+        under your account. Project organization is not shared with other household members, even
+        when a project contains a reference to a shared checklist. Each member can organize that
+        shared checklist independently.
       </p>
 
       <p><strong>Technical information.</strong> GitHub Pages logs visitors’ IP addresses for
@@ -91,11 +100,11 @@
       </p>
 
       <p><strong>When you are signed in:</strong> personal checklist documents and related
-        checklist-tab metadata are stored in Cloud Firestore under your account. The application’s
-        Firestore rules are intended to restrict personal checklist access to the signed-in owner.
-        Shared checklist documents are stored separately and are available to signed-in members
-        of that household. Each member of a shared checklist may be able to see and change its
-        contents, including notes and estimated costs.
+        checklist-tab and project metadata are stored in Cloud Firestore under your account. The
+        application’s Firestore rules are intended to restrict personal checklist access to the
+        signed-in owner. Shared checklist documents are stored separately and are available to
+        signed-in members of that household. Each member of a shared checklist may be able to see
+        and change its contents, including notes and estimated costs.
       </p>
 
       <p>Either signed-in member of a shared household can permanently delete its shared
