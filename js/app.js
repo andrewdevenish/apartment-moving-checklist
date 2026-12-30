@@ -118,15 +118,24 @@ let personalChecklistEntries = [];
 let closedTabIds = new Set();
 let baseCloudItems = null;
 
-/** Private per-user index containing names and IDs, never checklist item data. */
+/** Per-user index containing shared checklist names and IDs only. */
 function workspaceIndexRef(uid) {
   return doc(db, "users", uid, "workspaces", "index");
 }
 
-/** Read, merge, and save index metadata without removing fields used by older clients. */
+/** New personal-tab metadata is isolated from the legacy shared-workspace index. */
+function personalChecklistIndexRef(uid) {
+  return doc(db, "users", uid, "workspaces", "personal-checklists");
+}
+
+/** Closed-tab state is stored separately so older clients cannot overwrite it. */
+function closedTabsRef(uid) {
+  return doc(db, "users", uid, "workspaces", "closed-tabs");
+}
+
+/** Update the shared-workspace index without removing existing fields. */
 async function saveAccountIndex(user, updates) {
   const reference = workspaceIndexRef(user.uid);
-  const snapshot = await getDoc(reference);
   await runTransaction(db, async transaction => {
     const snapshot = await transaction.get(reference);
     const existing = snapshot.exists() ? snapshot.data() : {};
@@ -151,31 +160,49 @@ async function saveWorkspaceEntry(user, id, name) {
   await saveAccountIndex(user, { workspaces: entries });
 }
 
-/** Save personal checklist names and IDs without copying their private item data. */
+/** Save personal checklist names and IDs, not item contents, in their own private document. */
 async function savePersonalChecklistEntries(user) {
-  await saveAccountIndex(user, { personalChecklists: personalChecklistEntries });
+  await setDoc(personalChecklistIndexRef(user.uid), {
+    checklists: personalChecklistEntries,
+    updatedAt: serverTimestamp()
+  });
 }
 
-/** Persist each user's open/closed tab state independently of shared household members. */
+/** Persist per-user closed-tab state separately from checklist documents. */
 async function saveClosedTabIds(user) {
-  await saveAccountIndex(user, { closedTabs: [...closedTabIds] });
+  await setDoc(closedTabsRef(user.uid), {
+    closedTabs: [...closedTabIds],
+    updatedAt: serverTimestamp()
+  });
 }
 
 /** Load personal and shared tabs, adding a legacy personal checklist entry when needed. */
 async function loadWorkspaceEntries(user) {
-  const snapshot = await getDoc(workspaceIndexRef(user.uid));
+  // Read independent metadata documents in parallel. The fields in the original
+  // shared index remain a one-time fallback for earlier intermediate versions.
+  const [snapshot, personalSnapshot, closedSnapshot] = await Promise.all([
+    getDoc(workspaceIndexRef(user.uid)),
+    getDoc(personalChecklistIndexRef(user.uid)),
+    getDoc(closedTabsRef(user.uid))
+  ]);
   const index = snapshot.exists() ? snapshot.data() : {};
+  const personalIndex = personalSnapshot.exists() ? personalSnapshot.data() : {};
+  const closedIndex = closedSnapshot.exists() ? closedSnapshot.data() : {};
 
   workspaceEntries = Array.isArray(index.workspaces)
     ? index.workspaces.filter(entry => entry && typeof entry.id === "string")
     : [];
-  personalChecklistEntries = Array.isArray(index.personalChecklists)
-    ? index.personalChecklists.filter(entry => entry && typeof entry.id === "string")
-    : [];
+  personalChecklistEntries = Array.isArray(personalIndex.checklists)
+    ? personalIndex.checklists.filter(entry => entry && typeof entry.id === "string")
+    : (Array.isArray(index.personalChecklists)
+        ? index.personalChecklists.filter(entry => entry && typeof entry.id === "string")
+        : []);
   closedTabIds = new Set(
-    Array.isArray(index.closedTabs)
-      ? index.closedTabs.filter(id => typeof id === "string")
-      : []
+    Array.isArray(closedIndex.closedTabs)
+      ? closedIndex.closedTabs.filter(id => typeof id === "string")
+      : (Array.isArray(index.closedTabs)
+          ? index.closedTabs.filter(id => typeof id === "string")
+          : [])
   );
 
   // Existing accounts only had one personal document named "current". Register
@@ -236,11 +263,11 @@ async function loadWorkspaceEntries(user) {
     }
   }
 
-  await saveAccountIndex(user, {
-    personalChecklists: personalChecklistEntries,
-    workspaces: workspaceEntries,
-    closedTabs: [...closedTabIds]
-  });
+  await Promise.all([
+    savePersonalChecklistEntries(user),
+    saveClosedTabIds(user),
+    saveAccountIndex(user, { workspaces: workspaceEntries })
+  ]);
 
   renderWorkspaceTabs();
 }
@@ -535,10 +562,10 @@ async function permanentlyDeleteChecklist(kind, id) {
 
     workspaceEntries = workspaceEntries.filter(item => item.id !== id);
     closedTabIds.delete(checklistTabKey("shared", id));
-    await saveAccountIndex(cloudUser, {
-      workspaces: workspaceEntries,
-      closedTabs: [...closedTabIds]
-    });
+    await Promise.all([
+      saveAccountIndex(cloudUser, { workspaces: workspaceEntries }),
+      saveClosedTabIds(cloudUser)
+    ]);
 
     if (activeWorkspaceId === id) {
       activeWorkspaceId = null;
