@@ -15,7 +15,14 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   linkWithPopup,
-  signOut
+  signOut,
+  sendPasswordResetEmail,
+  unlink,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  deleteUser
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore,
@@ -57,6 +64,13 @@ export {
   signInWithPopup,
   linkWithPopup,
   signOut,
+  sendPasswordResetEmail,
+  unlink,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  deleteUser,
   doc,
   collection,
   getDocs,
