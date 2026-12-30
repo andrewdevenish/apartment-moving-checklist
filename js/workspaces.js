@@ -5,7 +5,7 @@
  * Invitation tokens contain 256 bits of randomness and live in the URL fragment,
  * which is not sent to the hosting server in HTTP requests.
  */
-import { doc, getDoc, setDoc, serverTimestamp, runTransaction, increment } from "./firebase.js";
+import { doc, getDoc, setDoc, serverTimestamp, runTransaction, increment, writeBatch } from "./firebase.js";
 import { DEFAULT_CHECKLIST_TYPE } from "./checklists.js";
 
 export const WORKSPACE_STORAGE_KEY = "apartmentMovingSharedWorkspaceId";
@@ -94,19 +94,19 @@ export async function createInvite(db, user, workspaceId) {
   // Store the invitation and a private owner-side reference atomically. This
   // lets account deletion revoke outstanding invitations without listing the
   // global invitation collection.
-  await runTransaction(db, async transaction => {
-    transaction.set(inviteReference, {
-      workspaceId,
-      workspaceName: String(household.data().name || "Shared checklist").slice(0, 60),
-      createdBy: user.uid,
-      createdAt: serverTimestamp(),
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-    });
-    transaction.set(trackingReference, {
-      workspaceId,
-      createdAt: serverTimestamp()
-    });
+  const batch = writeBatch(db);
+  batch.set(inviteReference, {
+    workspaceId,
+    workspaceName: String(household.data().name || "Shared checklist").slice(0, 60),
+    createdBy: user.uid,
+    createdAt: serverTimestamp(),
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
   });
+  batch.set(trackingReference, {
+    workspaceId,
+    createdAt: serverTimestamp()
+  });
+  await batch.commit();
   return token;
 }
 
