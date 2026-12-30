@@ -751,7 +751,7 @@ function setAuthControls(signedIn) {
   $("createAccountBtn").classList.toggle("hidden", signedIn);
   $("googleSignInBtn").classList.toggle("hidden", signedIn);
   $("workspaceTools").classList.toggle("hidden", !signedIn);
-  $("signOutBtn").classList.toggle("hidden", !signedIn);
+  $("signOutBtn").classList.add("hidden");
   updateWorkspaceControls();
 }
 
