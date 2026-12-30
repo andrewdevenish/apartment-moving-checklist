@@ -6,6 +6,7 @@
  * which is not sent to the hosting server in HTTP requests.
  */
 import { doc, setDoc, serverTimestamp, runTransaction } from "./firebase.js";
+import { DEFAULT_CHECKLIST_TYPE } from "./checklists.js";
 
 export const WORKSPACE_STORAGE_KEY = "apartmentMovingSharedWorkspaceId";
 
@@ -42,6 +43,8 @@ export async function createHousehold(db, user, items, name = "Moving household"
   });
   await setDoc(checklistRef(db, id), {
     items,
+    name: String(name || "Moving household").trim().slice(0, 60),
+    type: DEFAULT_CHECKLIST_TYPE,
     updatedAt: serverTimestamp(),
     schemaVersion: 1
   });
