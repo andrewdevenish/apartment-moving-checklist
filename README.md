@@ -66,6 +66,20 @@ type is `moving`; its registry and browser collection helpers live in
 `js/checklists.js`. New personal checklists are initialized from the same
 generic starter list shown to new users.
 
+Projects are a separate organizational layer. The account-private
+`users/{userId}/workspaces/projects` document (or browser key
+`apartmentMovingProjects.v1` when signed out) stores project names, ordering,
+collapsed state, and typed references to tools inside each project. The current
+tool type is `checklist`; each reference points to an existing personal or
+shared checklist document rather than copying its items. The project model is
+designed to accept future resource types such as notes, task boards, calendars,
+budgets, and files, with each feature storing its own content separately.
+
+Project organization is private to each account. A shared checklist remains
+shared with its household members, but each member can group that checklist
+under their own projects. Deleting a project moves its resource references to
+another project and does not delete the referenced checklist data.
+
 ## Development notes
 
 - Serve the folder through a local web server when testing. Browser ES modules
