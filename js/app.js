@@ -737,6 +737,14 @@ function setCloudStatus(heading, message, state) {
 }
 
 function setAuthControls(signedIn) {
+  const accountButton = $("accountButton");
+  if (accountButton) {
+    accountButton.textContent = signedIn ? "My account" : "Sign in / register";
+    accountButton.onclick = () => {
+      if (signedIn) location.href = "./account.html";
+      else $("authDialog").showModal();
+    };
+  }
   $("authEmail").classList.toggle("hidden", signedIn);
   $("authPassword").classList.toggle("hidden", signedIn);
   $("signInBtn").classList.toggle("hidden", signedIn);
@@ -1694,6 +1702,11 @@ $("file").onchange = async event => {
 // Account controls and application startup
 // -----------------------------------------------------------------------------
 
+$("closeAuthDialog").onclick = () => $("authDialog").close();
+$("authDialog").addEventListener("click", event => {
+  if (event.target === $("authDialog")) $("authDialog").close();
+});
+
 $("authForm").onsubmit = async event => {
   event.preventDefault();
 
@@ -1928,6 +1941,8 @@ if (PREVIEW_MODE) {
 
   onAuthStateChanged(auth, async user => {
     if (user) {
+      const authDialog = $("authDialog");
+      if (authDialog?.open) authDialog.close();
       cloudSignOutInProgress = false;
       const inviteMatch = location.hash.match(/^#join=([a-f0-9]{64})$/i);
       if (inviteMatch) {
