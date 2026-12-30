@@ -116,7 +116,7 @@ function renderAccount(user) {
 if (PREVIEW_MODE) {
   status("Preview sandbox: account management is disabled here. Return to the live GitHub Pages site to manage your account.", true);
 } else {
-  onAuthStateChanged(auth, user => {
+  onAuthStateChanged(auth, async user => {
     if (!user) {
       renderAccount(null);
       $("accountDetails").hidden = true;
@@ -127,7 +127,19 @@ if (PREVIEW_MODE) {
       $("deleteCard").hidden = true;
       return;
     }
+
     renderAccount(user);
+    try {
+      const marker = await getDoc(doc(db, "users", user.uid, "account", "status"));
+      if (marker.exists() && marker.data().deleted === true) {
+        $("googleAction").disabled = true;
+        $("addPasswordAction").disabled = true;
+        $("resetPassword").disabled = true;
+        status("Account deletion has already removed your saved data. Select Delete account again to finish removing the sign-in account.", true);
+      }
+    } catch {
+      status("Account details loaded, but the deletion status could not be checked. Try again when online.", true);
+    }
   });
 }
 
