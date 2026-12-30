@@ -86,11 +86,9 @@ export async function acceptInvite(db, user, token) {
       throw new Error("This invitation has expired or is invalid.");
     }
 
-    const sharedChecklist = await transaction.get(checklistRef(db, invite.workspaceId));
-    if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true) {
-      throw new Error("This shared checklist has been deleted.");
-    }
-
+    // The invitee is not yet a household member, so Firestore rules do not
+    // permit reading the shared checklist until membership is created. The app
+    // checks for the deletion marker immediately after accepting the invitation.
     const membershipReference = memberRef(db, invite.workspaceId, user.uid);
     const membership = await transaction.get(membershipReference);
     if (membership.exists()) return invite.workspaceId;
