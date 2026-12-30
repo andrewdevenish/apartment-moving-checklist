@@ -127,12 +127,15 @@ function workspaceIndexRef(uid) {
 async function saveAccountIndex(user, updates) {
   const reference = workspaceIndexRef(user.uid);
   const snapshot = await getDoc(reference);
-  const existing = snapshot.exists() ? snapshot.data() : {};
+  await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(reference);
+    const existing = snapshot.exists() ? snapshot.data() : {};
 
-  await setDoc(reference, {
-    ...existing,
-    ...updates,
-    updatedAt: serverTimestamp()
+    transaction.set(reference, {
+      ...existing,
+      ...updates,
+      updatedAt: serverTimestamp()
+    });
   });
 }
 
@@ -198,11 +201,26 @@ async function loadWorkspaceEntries(user) {
     }];
   }
 
-  // Keep the selected personal tab valid if it was deleted or belongs to
-  // another account on this browser.
-  if (!personalChecklistEntries.some(entry => entry.id === activePersonalChecklistId)) {
-    activePersonalChecklistId = personalChecklistEntries[0].id;
+  // Never reconnect to a tab that the user had already closed. Select another
+  // open tab, or restore one if an interrupted browser session closed them all.
+  if (activeWorkspaceId && closedTabIds.has(checklistTabKey("shared", activeWorkspaceId))) {
+    activeWorkspaceId = null;
+    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
   }
+
+  const selectedPersonalIsOpen = personalChecklistEntries.some(entry =>
+    entry.id === activePersonalChecklistId &&
+    !closedTabIds.has(checklistTabKey("personal", entry.id))
+  );
+  if (!selectedPersonalIsOpen) {
+    const firstOpenPersonal = personalChecklistEntries.find(entry =>
+      !closedTabIds.has(checklistTabKey("personal", entry.id))
+    );
+    const fallbackPersonal = firstOpenPersonal || personalChecklistEntries[0];
+    activePersonalChecklistId = fallbackPersonal.id;
+    closedTabIds.delete(checklistTabKey("personal", fallbackPersonal.id));
+  }
+
   localStorage.setItem(ACTIVE_PERSONAL_CHECKLIST_KEY, activePersonalChecklistId);
 
   // Migrate the previously selected shared workspace into the tab index if an
