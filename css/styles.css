@@ -1282,3 +1282,130 @@ dialog::backdrop {
     justify-content:space-between;
   }
 }
+
+
+/* 11. Site footer and standalone privacy policy page */
+.site-footer {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 18px;
+  margin-top:22px;
+}
+.site-footer .footer {
+  flex:1 1 420px;
+  margin:0;
+}
+.site-footer-link {
+  color:var(--brand-highlight);
+  font-size:13px;
+  font-weight:750;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  white-space:nowrap;
+}
+.site-footer-link:hover,
+.site-footer-link:focus-visible {
+  color:#fff;
+}
+.privacy-page {
+  max-width:980px;
+  margin:0 auto;
+  padding:28px 18px 56px;
+}
+.privacy-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  margin-bottom:18px;
+}
+.privacy-brand {
+  display:flex;
+  align-items:center;
+  gap:11px;
+  color:#fff;
+  font-size:15px;
+  font-weight:750;
+  text-decoration:none;
+}
+.privacy-brand img {
+  width:42px;
+  height:42px;
+  object-fit:contain;
+}
+.privacy-home-link {
+  color:var(--brand-highlight);
+  font-size:13px;
+  font-weight:700;
+  text-underline-offset:3px;
+}
+.privacy-card {
+  padding:clamp(20px,4vw,38px);
+  border:1px solid var(--line);
+  border-radius:16px;
+  background:#fff;
+  box-shadow:0 12px 34px rgba(0,0,0,.2);
+}
+.privacy-card h1 {
+  margin:0 0 3px;
+  color:#172b43;
+}
+.privacy-card h2 {
+  margin:27px 0 8px;
+  color:#203b59;
+  font-size:18px;
+  line-height:1.3;
+}
+.privacy-card p {
+  margin:9px 0 13px;
+}
+.privacy-card li {
+  margin:5px 0;
+}
+.privacy-card a {
+  color:#175f9c;
+  text-decoration:underline;
+  text-underline-offset:2px;
+  overflow-wrap:anywhere;
+}
+.privacy-meta {
+  color:var(--muted);
+  font-size:13px;
+  margin-bottom:20px !important;
+}
+.privacy-summary {
+  margin:20px 0 22px;
+  padding:16px 18px;
+  border:1px solid #d7e6f2;
+  border-radius:12px;
+  background:#f3f8fc;
+}
+.privacy-summary ul {
+  margin:8px 0 0;
+  padding-left:20px;
+}
+.privacy-contact {
+  padding:10px 12px;
+  border:1px solid #e8d6ad;
+  border-radius:8px;
+  background:#fff9ed;
+  overflow-wrap:anywhere;
+}
+@media(max-width:520px) {
+  .privacy-page {
+    padding:18px 12px 40px;
+  }
+  .privacy-header {
+    align-items:flex-start;
+    flex-direction:column;
+  }
+  .privacy-card {
+    padding:20px 17px;
+  }
+  .site-footer {
+    align-items:flex-start;
+    flex-direction:column;
+  }
+}
