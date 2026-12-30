@@ -1443,3 +1443,24 @@ dialog::backdrop {
     padding-bottom:104px;
   }
 }
+
+
+/* Account entry point and sign-in dialog */
+.account-bar{display:flex;justify-content:flex-end;max-width:1240px;margin:0 auto;padding:12px 18px 0}
+.account-button{color:#f4f8ff;background:rgba(9,29,55,.78);border-color:rgba(162,226,255,.65);box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.account-button:hover{background:#173b61;border-color:#a2e2ff;color:#fff}
+.account-dialog{width:min(460px,calc(100% - 28px));max-width:none;padding:0;border:1px solid rgba(162,226,255,.42);border-radius:18px;color:var(--ink);background:#f8fbff;box-shadow:0 24px 80px rgba(0,0,0,.42)}
+.account-dialog::backdrop{background:rgba(3,13,28,.72);backdrop-filter:blur(5px)}
+.account-dialog-card{position:relative;display:flex;flex-direction:column;gap:10px;padding:30px}
+.account-dialog-card h2{margin:0;font-size:27px;letter-spacing:-.04em}
+.account-dialog-card>p{margin:0 0 5px}
+.account-dialog-card label{font-size:13px;font-weight:700}
+.account-dialog-card .cloud-auth-input{width:100%;min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}
+.dialog-close{position:absolute;top:12px;right:14px;border:0;background:transparent;color:var(--muted);font-size:27px;cursor:pointer}
+.account-dialog-actions{display:flex;gap:9px;margin-top:6px}
+.account-dialog-actions .btn{flex:1}
+.account-divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}
+.account-divider::before,.account-divider::after{content:"";height:1px;flex:1;background:var(--line)}
+.google-auth-button{width:100%}
+.account-dialog-note{text-align:center;font-size:11px;margin-top:7px!important}
+@media(max-width:650px){.account-bar{padding:10px 12px 0}.account-dialog-card{padding:25px 20px}}
