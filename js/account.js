@@ -65,7 +65,9 @@ function clearLocalChecklistData() {
     "apartmentMoveMaster.v3",
     "apartmentMoveMaster.v2"
   ];
-  for (const key of keys) localStorage.removeItem(key);
+  for (const key of keys) {
+    try { localStorage.removeItem(key); } catch { /* Best-effort browser cleanup. */ }
+  }
 }
 
 function providersFor(user) {
@@ -206,18 +208,24 @@ async function removeAccountData(user) {
         ]);
         if (!freshHousehold.exists() || freshHousehold.data().ownerUid !== uid) return;
 
-        transaction.set(checklistReference, {
-          items: [],
-          name: "Deleted shared checklist",
-          deleted: true,
-          deletedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          schemaVersion: 1
-        });
+        if (!freshChecklist.exists() || freshChecklist.data().deleted !== true) {
+          transaction.set(checklistReference, {
+            items: [],
+            name: "Deleted shared checklist",
+            deleted: true,
+            deletedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+            schemaVersion: 1
+          });
+        }
+        const oldCount = freshHousehold.data().memberCount;
+        const remainingCount = Number.isInteger(oldCount)
+          ? Math.max(0, oldCount - (freshMembership.exists() ? 1 : 0))
+          : 0;
         transaction.update(householdReference, {
           ownerUid: null,
           name: "Deleted shared checklist",
-          memberCount: 0
+          memberCount: remainingCount
         });
         if (freshMembership.exists()) transaction.delete(membershipReference);
       });
@@ -256,12 +264,14 @@ async function removeAccountData(user) {
 
 $("deleteAccount").addEventListener("click", async () => {
   const user = currentUser;
-  if (!user) return;
+  const button = $("deleteAccount");
+  if (!user || button.disabled) return;
   const confirmed = window.confirm(
     "Permanently delete this account? Your personal cloud checklists and checklist copies stored in this browser will be deleted. Shared checklists you own will be deleted for everyone; shared checklists you joined will remain for the other members. This cannot be undone."
   );
   if (!confirmed) return;
 
+  button.disabled = true;
   try {
     status("Verifying your identity…");
     if (!await reauthenticateForDeletion(user)) {
@@ -278,5 +288,7 @@ $("deleteAccount").addEventListener("click", async () => {
   } catch (error) {
     status("Account deletion did not finish: " + friendlyAuthError(error) +
       " Any remaining cleanup can be retried from this page.", true);
+  } finally {
+    button.disabled = false;
   }
 });
