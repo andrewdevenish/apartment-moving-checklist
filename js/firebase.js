@@ -34,7 +34,8 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp,
-  increment
+  increment,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 // Vercel preview deployments are isolated sandboxes; GitHub Pages is production.
@@ -79,5 +80,6 @@ export {
   onSnapshot,
   runTransaction,
   serverTimestamp,
-  increment
+  increment,
+  writeBatch
 };
