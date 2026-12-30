@@ -515,12 +515,12 @@ function renderWorkspaceTabs() {
               <span class="project-nav-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span>
               <span class="project-nav-project-icon" aria-hidden="true">${escapeHtml((project.name || "P").slice(0, 1).toUpperCase())}</span>
               <span class="project-nav-project-name">${escapeHtml(project.name)}</span>
-              <span class="project-nav-count">${openEntries.length}</span>
+              <span class="project-nav-count">${projectResources.length}</span>
             </button>
             <div class="project-nav-actions">
               <button type="button" data-add-project-checklist="${escapeHtml(project.id)}" aria-label="Add checklist to ${escapeHtml(project.name)}" title="Add checklist">＋</button>
               <button type="button" data-rename-project="${escapeHtml(project.id)}" aria-label="Rename ${escapeHtml(project.name)}" title="Rename project">✎</button>
-              <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="Delete ${escapeHtml(project.name)}" title="Delete project">⌫</button>
+              <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="Delete ${escapeHtml(project.name)}" title="Delete project">🗑</button>
             </div>
           </div>
           ${expanded ? `
@@ -901,6 +901,7 @@ async function deleteProject(projectId) {
     return;
   }
 
+  const wasActiveProject = activeProjectId === projectId;
   let remaining = projectStore.projects.filter(entry => entry.id !== projectId);
   if (!remaining.length) {
     remaining = [createProjectRecord(DEFAULT_PROJECT_NAME)];
@@ -917,8 +918,10 @@ async function deleteProject(projectId) {
   }
 
   projectStore.projects = remaining;
-  activeProjectId = destination.id;
-  projectStore.activeProjectId = destination.id;
+  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) {
+    activeProjectId = destination.id;
+  }
+  projectStore.activeProjectId = activeProjectId;
   await saveProjectIndex();
   renderWorkspaceTabs();
   notify(`"${project.name}" deleted. Its contents remain in "${destination.name}".`);
