@@ -772,10 +772,9 @@ function setAuthControls(signedIn) {
 
       // Do not navigate away while a debounced cloud save is still pending.
       await waitForCloudSave();
-      if (cloudSaveError) {
-        notify("Your latest changes could not be confirmed as synced. Stay on the checklist, resolve the sync problem, and try again.");
-        return;
-      }
+      if (cloudSaveError && !window.confirm(
+        "Your latest changes could not be confirmed as synced. They remain in this browser, but may not be saved to your account. Open account settings anyway?"
+      )) return;
       location.href = "./account.html";
     };
   }
