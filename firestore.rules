@@ -20,6 +20,12 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
 
+    match /users/{userId}/createdInvites/{token} {
+      // Private index of invitations created by this account, used for
+      // revocation during self-service account deletion.
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+
     match /households/{householdId} {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
@@ -189,7 +195,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.role == 'member'
         && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.inviteToken == token
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
-      allow delete: if false;
+      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
     }
   }
 }
