@@ -268,13 +268,19 @@ async function loadWorkspaceEntries(user) {
   // Migrate the previously selected shared workspace into the tab index if an
   // older browser had stored its ID but not yet saved its display name.
   if (activeWorkspaceId && !workspaceEntries.some(entry => entry.id === activeWorkspaceId)) {
-    const household = await getDoc(doc(db, "households", activeWorkspaceId));
-    if (household.exists()) {
-      await saveWorkspaceEntry(
-        user,
-        activeWorkspaceId,
-        household.data().name || "Shared checklist"
-      );
+    const membership = await getDoc(memberRef(db, activeWorkspaceId, user.uid));
+    if (membership.exists()) {
+      const household = await getDoc(doc(db, "households", activeWorkspaceId));
+      if (household.exists()) {
+        await saveWorkspaceEntry(
+          user,
+          activeWorkspaceId,
+          household.data().name || "Shared checklist"
+        );
+      }
+    } else {
+      activeWorkspaceId = null;
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
     }
   }
 
