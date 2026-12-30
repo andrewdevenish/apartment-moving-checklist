@@ -1287,19 +1287,22 @@ dialog::backdrop {
 /* 11. Site footer and standalone privacy policy page */
 .site-footer {
   display:flex;
-  align-items:baseline;
+  align-items:center;
   justify-content:space-between;
   flex-wrap:wrap;
-  gap:8px 18px;
-  margin-top:22px;
+  gap:4px 12px;
+  margin-top:12px;
 }
 .site-footer .footer {
-  flex:1 1 420px;
+  flex:0 1 auto;
+  max-width:760px;
   margin:0;
+  font-size:11px;
+  line-height:1.35;
 }
 .site-footer-link {
   color:var(--brand-highlight);
-  font-size:13px;
+  font-size:12px;
   font-weight:750;
   text-decoration:underline;
   text-underline-offset:3px;
