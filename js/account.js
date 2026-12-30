@@ -61,9 +61,17 @@ function clearLocalChecklistData() {
     "apartmentMovingActiveChecklistId.v1",
     "apartmentMovingSharedWorkspaceId",
     "apartmentMoveMaster.v5",
+    "apartmentMoveMaster.v5.groupBy",
+    "apartmentMoveMaster.v5.collapsedGroups",
     "apartmentMoveMaster.v4",
+    "apartmentMoveMaster.v4.groupBy",
+    "apartmentMoveMaster.v4.collapsedGroups",
     "apartmentMoveMaster.v3",
-    "apartmentMoveMaster.v2"
+    "apartmentMoveMaster.v3.groupBy",
+    "apartmentMoveMaster.v3.collapsedGroups",
+    "apartmentMoveMaster.v2",
+    "apartmentMoveMaster.v2.groupBy",
+    "apartmentMoveMaster.v2.collapsedGroups"
   ];
   for (const key of keys) {
     try { localStorage.removeItem(key); } catch { /* Best-effort browser cleanup. */ }
