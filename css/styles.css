@@ -97,13 +97,18 @@ h1 {
   gap:8px
 }
 .delete-current-checklist {
-  border-color:#e7b6b6;
-  color:#a52222;
-  background:#fff7f7;
+  border-color:#b4232d;
+  color:#fff;
+  background:#c62836;
 }
 .delete-current-checklist:hover {
-  border-color:#c94a4a;
-  background:#ffeded;
+  border-color:#921b25;
+  color:#fff;
+  background:#a91f2b;
+}
+.delete-current-checklist:focus-visible {
+  outline:3px solid #f5a3aa;
+  outline-offset:2px;
 }
 
 /* Keep the primary action visible and fixed independently of page layout. */
