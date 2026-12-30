@@ -179,6 +179,7 @@ $("addPasswordAction").addEventListener("click", async () => {
 
   button.disabled = true;
   try {
+    await reauthenticateWithPopup(currentUser, new GoogleAuthProvider());
     const credential = EmailAuthProvider.credential(currentUser.email, password);
     const result = await linkWithCredential(currentUser, credential);
     currentUser = result.user;
