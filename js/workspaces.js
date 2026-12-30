@@ -104,7 +104,8 @@ export async function acceptInvite(db, user, token) {
     // Concurrent acceptances therefore retry against the latest count.
     const householdReference = householdRef(db, invite.workspaceId);
     const householdSnapshot = await transaction.get(householdReference);
-    if (!householdSnapshot.exists()) {
+    const sharedChecklistSnapshot = await transaction.get(checklistRef(db, invite.workspaceId));
+    if (!householdSnapshot.exists() || !sharedChecklistSnapshot.exists() || sharedChecklistSnapshot.data().deleted === true) {
       throw new Error("This shared checklist no longer exists.");
     }
     const storedCount = householdSnapshot.data().memberCount;
