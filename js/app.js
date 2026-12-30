@@ -17,6 +17,7 @@ import {
   doc,
   getDoc,
   setDoc,
+  deleteDoc,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -35,6 +36,16 @@ import {
   normalizeItem,
   loadChecklist
 } from "./checklist.js";
+
+import {
+  DEFAULT_CHECKLIST_NAME,
+  DEFAULT_CHECKLIST_TYPE,
+  ACTIVE_PERSONAL_CHECKLIST_KEY,
+  createChecklistRecord,
+  loadLocalChecklistStore,
+  saveLocalChecklistStore,
+  nextChecklistName
+} from "./checklists.js";
 
 import {
   isResolvedStatus,
@@ -68,6 +79,17 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character =>
 }[character]));
 
 let data = loadChecklist();
+
+// Keep the old single-list browser data as the fallback when upgrading an
+// existing browser to the new multi-checklist collection format.
+const localChecklistStore = loadLocalChecklistStore(data);
+let activeLocalChecklistId = localChecklistStore.activeId;
+const localClosedIds = new Set(localChecklistStore.closedIds);
+const initialLocalChecklist = localChecklistStore.checklists.find(
+  entry => entry.id === activeLocalChecklistId
+);
+if (initialLocalChecklist) data = initialLocalChecklist.items.map(normalizeItem);
+
 let editingItemId = null;
 let toastTimer = null;
 
@@ -89,84 +111,495 @@ let pendingCloudItems = null;
 let cloudWriteInFlight = false;
 let cloudSignOutInProgress = false;
 let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
+let activePersonalChecklistId =
+  localStorage.getItem(ACTIVE_PERSONAL_CHECKLIST_KEY) || "current";
 let workspaceEntries = [];
+let personalChecklistEntries = [];
+let closedTabIds = new Set();
 let baseCloudItems = null;
 
-/** Private per-user index containing the names and IDs of shared checklist tabs. */
+/** Private per-user index containing names and IDs, never checklist item data. */
 function workspaceIndexRef(uid) {
   return doc(db, "users", uid, "workspaces", "index");
 }
 
-/** Add or update a shared checklist in the signed-in user's tab index. */
-async function saveWorkspaceEntry(user, id, name) {
+/** Read, merge, and save index metadata without removing fields used by older clients. */
+async function saveAccountIndex(user, updates) {
   const reference = workspaceIndexRef(user.uid);
   const snapshot = await getDoc(reference);
-  const existing = snapshot.exists() && Array.isArray(snapshot.data().workspaces)
-    ? snapshot.data().workspaces : [];
-  const entries = existing.filter(entry => entry && entry.id !== id);
-  entries.push({ id, name: String(name || "Shared checklist").trim().slice(0, 60) });
-  await setDoc(reference, { workspaces: entries, updatedAt: serverTimestamp() });
-  workspaceEntries = entries;
-}
+  const existing = snapshot.exists() ? snapshot.data() : {};
 
-/** Load available shared tabs and migrate the previously selected legacy workspace. */
-async function loadWorkspaceEntries(user) {
-  const snapshot = await getDoc(workspaceIndexRef(user.uid));
-  workspaceEntries = snapshot.exists() && Array.isArray(snapshot.data().workspaces)
-    ? snapshot.data().workspaces.filter(entry => entry && typeof entry.id === "string") : [];
-  if (activeWorkspaceId && !workspaceEntries.some(entry => entry.id === activeWorkspaceId)) {
-    const household = await getDoc(doc(db, "households", activeWorkspaceId));
-    if (household.exists()) {
-      await saveWorkspaceEntry(user, activeWorkspaceId, household.data().name || "Shared checklist");
-    }
-  }
-  renderWorkspaceTabs();
-}
-
-/** Draw Personal and each named shared checklist as separate tabs. */
-function renderWorkspaceTabs() {
-  const tabs = $("workspaceTabs");
-  if (!cloudUser) {
-    tabs.classList.add("hidden");
-    tabs.innerHTML = "";
-    return;
-  }
-  const entries = [{ id: "", name: "Personal", kind: "personal" }]
-    .concat(workspaceEntries.map(entry => ({
-      id: entry.id, name: entry.name || "Shared checklist", kind: "shared"
-    })));
-  tabs.innerHTML = entries.map(entry =>
-    '<button class="workspace-tab" type="button" role="tab" data-kind="' + entry.kind +
-    '" data-workspace-id="' + escapeHtml(entry.id) + '" aria-selected="' +
-    String((activeWorkspaceId || "") === entry.id) + '" title="' +
-    escapeHtml(entry.kind === "personal" ? "Your private personal checklist" : "Shared checklist: " + entry.name) +
-    '"><span class="workspace-tab-label">' + escapeHtml(entry.name) + '</span></button>'
-  ).join("");
-  tabs.classList.remove("hidden");
-  tabs.querySelectorAll("[data-workspace-id]").forEach(button => {
-    button.onclick = () => switchWorkspace(button.dataset.workspaceId || null);
+  await setDoc(reference, {
+    ...existing,
+    ...updates,
+    updatedAt: serverTimestamp()
   });
 }
 
-/** Flush pending saves before changing which independent cloud checklist is active. */
-async function switchWorkspace(workspaceId) {
-  if (!cloudUser || workspaceId === activeWorkspaceId) return;
-  try {
-    await waitForCloudSave();
-    activeWorkspaceId = workspaceId;
-    if (activeWorkspaceId) localStorage.setItem(WORKSPACE_STORAGE_KEY, activeWorkspaceId);
-    else localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-    renderWorkspaceTabs();
-    updateWorkspaceControls();
-    await connectCloud(cloudUser);
-  } catch (error) {
-    notify("Could not switch checklists: " + error.message);
+/** Add or update one shared checklist in the signed-in user's tab index. */
+async function saveWorkspaceEntry(user, id, name) {
+  const entries = workspaceEntries.filter(entry => entry && entry.id !== id);
+  entries.push({
+    id,
+    name: String(name || "Shared checklist").trim().slice(0, 60),
+    type: DEFAULT_CHECKLIST_TYPE
+  });
+  workspaceEntries = entries;
+  await saveAccountIndex(user, { workspaces: entries });
+}
+
+/** Save personal checklist names and IDs without copying their private item data. */
+async function savePersonalChecklistEntries(user) {
+  await saveAccountIndex(user, { personalChecklists: personalChecklistEntries });
+}
+
+/** Persist each user's open/closed tab state independently of shared household members. */
+async function saveClosedTabIds(user) {
+  await saveAccountIndex(user, { closedTabs: [...closedTabIds] });
+}
+
+/** Load personal and shared tabs, adding a legacy personal checklist entry when needed. */
+async function loadWorkspaceEntries(user) {
+  const snapshot = await getDoc(workspaceIndexRef(user.uid));
+  const index = snapshot.exists() ? snapshot.data() : {};
+
+  workspaceEntries = Array.isArray(index.workspaces)
+    ? index.workspaces.filter(entry => entry && typeof entry.id === "string")
+    : [];
+  personalChecklistEntries = Array.isArray(index.personalChecklists)
+    ? index.personalChecklists.filter(entry => entry && typeof entry.id === "string")
+    : [];
+  closedTabIds = new Set(
+    Array.isArray(index.closedTabs)
+      ? index.closedTabs.filter(id => typeof id === "string")
+      : []
+  );
+
+  // Existing accounts only had one personal document named "current". Register
+  // it in the new index without moving or rewriting any existing checklist items.
+  if (!personalChecklistEntries.length) {
+    const legacyReference = doc(db, "users", user.uid, "checklist", "current");
+    const legacySnapshot = await getDoc(legacyReference);
+
+    if (!legacySnapshot.exists()) {
+      await setDoc(legacyReference, {
+        items: data.map(item => ({ ...item })),
+        name: DEFAULT_CHECKLIST_NAME,
+        type: DEFAULT_CHECKLIST_TYPE,
+        updatedAt: serverTimestamp(),
+        schemaVersion: 1
+      });
+    }
+
+    personalChecklistEntries = [{
+      id: "current",
+      name: DEFAULT_CHECKLIST_NAME,
+      type: DEFAULT_CHECKLIST_TYPE
+    }];
+  }
+
+  // Keep the selected personal tab valid if it was deleted or belongs to
+  // another account on this browser.
+  if (!personalChecklistEntries.some(entry => entry.id === activePersonalChecklistId)) {
+    activePersonalChecklistId = personalChecklistEntries[0].id;
+  }
+  localStorage.setItem(ACTIVE_PERSONAL_CHECKLIST_KEY, activePersonalChecklistId);
+
+  // Migrate the previously selected shared workspace into the tab index if an
+  // older browser had stored its ID but not yet saved its display name.
+  if (activeWorkspaceId && !workspaceEntries.some(entry => entry.id === activeWorkspaceId)) {
+    const household = await getDoc(doc(db, "households", activeWorkspaceId));
+    if (household.exists()) {
+      await saveWorkspaceEntry(
+        user,
+        activeWorkspaceId,
+        household.data().name || "Shared checklist"
+      );
+    }
+  }
+
+  await saveAccountIndex(user, {
+    personalChecklists: personalChecklistEntries,
+    workspaces: workspaceEntries,
+    closedTabs: [...closedTabIds]
+  });
+
+  renderWorkspaceTabs();
+}
+
+/** Stable per-user key for keeping a tab closed without deleting its checklist. */
+function checklistTabKey(kind, id) {
+  return `${kind}:${id}`;
+}
+
+/** Return all checklists available in the current sign-in or browser-only context. */
+function getChecklistEntries() {
+  if (!cloudUser) {
+    return localChecklistStore.checklists.map(entry => ({
+      ...entry,
+      kind: "personal",
+      closed: localClosedIds.has(checklistTabKey("personal", entry.id))
+    }));
+  }
+
+  return [
+    ...personalChecklistEntries.map(entry => ({
+      ...entry,
+      kind: "personal",
+      closed: closedTabIds.has(checklistTabKey("personal", entry.id))
+    })),
+    ...workspaceEntries.map(entry => ({
+      ...entry,
+      kind: "shared",
+      closed: closedTabIds.has(checklistTabKey("shared", entry.id))
+    }))
+  ];
+}
+
+/** Render browser-style tabs and the separate list used to reopen closed checklists. */
+function renderWorkspaceTabs() {
+  const tabs = $("checklistTabs");
+  if (!tabs) return;
+
+  const entries = getChecklistEntries();
+  const openEntries = entries.filter(entry => !entry.closed);
+  const closedEntries = entries.filter(entry => entry.closed);
+
+  tabs.innerHTML = openEntries.map(entry => {
+    const isActive = cloudUser
+      ? (entry.kind === "shared"
+          ? activeWorkspaceId === entry.id
+          : !activeWorkspaceId && activePersonalChecklistId === entry.id)
+      : activeLocalChecklistId === entry.id;
+
+    const type = entry.type || DEFAULT_CHECKLIST_TYPE;
+    const kindLabel = entry.kind === "shared" ? "Shared" : "Personal";
+
+    return `
+      <div class="browser-tab" data-kind="${entry.kind}" data-checklist-type="${escapeHtml(type)}">
+        <button
+          class="browser-tab-select"
+          type="button"
+          role="tab"
+          data-select-tab="${escapeHtml(entry.id)}"
+          data-kind="${entry.kind}"
+          aria-selected="${isActive}"
+          title="${kindLabel} · ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
+        >
+          <span class="browser-tab-indicator" aria-hidden="true"></span>
+          <span class="browser-tab-label">${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</span>
+          <span class="browser-tab-kind">${kindLabel}</span>
+        </button>
+        <button
+          class="browser-tab-close"
+          type="button"
+          data-close-tab="${escapeHtml(entry.id)}"
+          data-kind="${entry.kind}"
+          aria-label="Close ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
+          title="Close checklist"
+        >×</button>
+      </div>
+    `;
+  }).join("");
+
+  if (!openEntries.length) {
+    tabs.innerHTML = '<div class="tabs-empty">No open checklists. Reopen one or create a new checklist.</div>';
+  }
+
+  tabs.querySelectorAll("[data-select-tab]").forEach(button => {
+    button.onclick = () => switchChecklist(button.dataset.kind, button.dataset.selectTab);
+  });
+
+  tabs.querySelectorAll("[data-close-tab]").forEach(button => {
+    button.onclick = () => closeChecklist(button.dataset.kind, button.dataset.closeTab);
+  });
+
+  const list = $("closedChecklistList");
+  const count = $("closedChecklistCount");
+  if (count) count.textContent = String(closedEntries.length);
+
+  if (list) {
+    list.innerHTML = closedEntries.length
+      ? closedEntries.map(entry => {
+          const kindLabel = entry.kind === "shared" ? "Shared checklist" : "Personal checklist";
+          const removeLabel = entry.kind === "shared" ? "Remove" : "Permanently delete";
+          return `
+            <div class="closed-checklist-row">
+              <div class="closed-checklist-name">
+                <strong>${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</strong>
+                <span>${kindLabel}</span>
+              </div>
+              <div class="closed-checklist-actions">
+                <button class="btn" type="button" data-reopen-tab="${escapeHtml(entry.id)}" data-kind="${entry.kind}">Reopen</button>
+                <button class="btn closed-delete" type="button" data-delete-tab="${escapeHtml(entry.id)}" data-kind="${entry.kind}">${removeLabel}</button>
+              </div>
+            </div>
+          `;
+        }).join("")
+      : '<p class="small closed-empty">No closed checklists.</p>';
+
+    list.querySelectorAll("[data-reopen-tab]").forEach(button => {
+      button.onclick = () => reopenChecklist(button.dataset.kind, button.dataset.reopenTab);
+    });
+
+    list.querySelectorAll("[data-delete-tab]").forEach(button => {
+      button.onclick = () => permanentlyDeleteChecklist(button.dataset.kind, button.dataset.deleteTab);
+    });
   }
 }
 
-/** Return the one Firestore document belonging to the signed-in user. */
+/** Update the account panel to describe the active personal or shared checklist. */
+function updateWorkspaceControls() {
+  const shared = Boolean(activeWorkspaceId);
+  const current = shared
+    ? workspaceEntries.find(entry => entry.id === activeWorkspaceId)
+    : personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId);
+
+  $("workspaceMode").textContent = shared
+    ? "Shared checklist · " + (current?.name || "Shared checklist")
+    : "Personal checklist · " + (current?.name || DEFAULT_CHECKLIST_NAME) + " · private to your account";
+  $("copyInviteBtn").classList.toggle("hidden", !shared);
+  $("linkGoogleBtn").classList.toggle("hidden",
+    Boolean(cloudUser?.providerData?.some(provider => provider.providerId === "google.com")));
+  renderWorkspaceTabs();
+}
+
+/** Switch between checklist documents while finishing writes to the previous one. */
+async function switchChecklist(kind, id) {
+  if (cloudUser) {
+    const alreadyActive = kind === "shared"
+      ? activeWorkspaceId === id
+      : !activeWorkspaceId && activePersonalChecklistId === id;
+    if (alreadyActive) return;
+
+    try {
+      await waitForCloudSave();
+
+      if (kind === "shared") {
+        activeWorkspaceId = id;
+        localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+      } else {
+        activeWorkspaceId = null;
+        activePersonalChecklistId = id;
+        localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+        localStorage.setItem(ACTIVE_PERSONAL_CHECKLIST_KEY, id);
+      }
+
+      renderWorkspaceTabs();
+      updateWorkspaceControls();
+      await connectCloud(cloudUser);
+    } catch (error) {
+      notify("Could not switch checklists: " + error.message);
+    }
+    return;
+  }
+
+  if (kind !== "personal") return;
+  const entry = localChecklistStore.checklists.find(item => item.id === id);
+  if (!entry || activeLocalChecklistId === id) return;
+
+  activeLocalChecklistId = id;
+  localChecklistStore.activeId = id;
+  data = entry.items.map(normalizeItem);
+  saveLocalChecklistStore(localChecklistStore);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  renderWorkspaceTabs();
+  render();
+}
+
+/** Close a tab without deleting its checklist data. */
+async function closeChecklist(kind, id) {
+  const key = checklistTabKey(kind, id);
+  const entries = getChecklistEntries();
+  const target = entries.find(entry => entry.kind === kind && entry.id === id);
+  if (!target || target.closed) return;
+
+  if (cloudUser) {
+    if (kind === "personal" && activePersonalChecklistId === id && !activeWorkspaceId) {
+      await waitForCloudSave();
+    }
+    closedTabIds.add(key);
+    await saveClosedTabIds(cloudUser);
+  } else {
+    localClosedIds.add(key);
+    localChecklistStore.closedIds = [...localClosedIds];
+    saveLocalChecklistStore(localChecklistStore);
+  }
+
+  const wasActive = cloudUser
+    ? (kind === "shared" ? activeWorkspaceId === id : !activeWorkspaceId && activePersonalChecklistId === id)
+    : activeLocalChecklistId === id;
+
+  renderWorkspaceTabs();
+
+  if (!wasActive) return;
+
+  const nextOpen = getChecklistEntries().find(entry => !entry.closed);
+  if (nextOpen) {
+    await switchChecklist(nextOpen.kind, nextOpen.id);
+    return;
+  }
+
+  // Closing the last tab returns the user to a fresh starter checklist, just
+  // like opening a new browser tab, while the closed checklist remains restorable.
+  await createPersonalChecklist(nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME));
+}
+
+/** Reopen a closed checklist and make it the currently selected tab. */
+async function reopenChecklist(kind, id) {
+  const key = checklistTabKey(kind, id);
+
+  if (cloudUser) {
+    closedTabIds.delete(key);
+    await saveClosedTabIds(cloudUser);
+  } else {
+    localClosedIds.delete(key);
+    localChecklistStore.closedIds = [...localClosedIds];
+    saveLocalChecklistStore(localChecklistStore);
+  }
+
+  renderWorkspaceTabs();
+  await switchChecklist(kind, id);
+}
+
+/** Create a new personal checklist seeded from the public starter list. */
+async function createPersonalChecklist(name) {
+  const record = createChecklistRecord(name, crypto.randomUUID(), DEFAULT_CHECKLIST_TYPE);
+
+  if (cloudUser) {
+    await waitForCloudSave();
+    await setDoc(doc(db, "users", cloudUser.uid, "checklist", record.id), {
+      items: record.items,
+      name: record.name,
+      type: record.type,
+      updatedAt: serverTimestamp(),
+      schemaVersion: 1
+    });
+
+    personalChecklistEntries.push({
+      id: record.id,
+      name: record.name,
+      type: record.type
+    });
+    closedTabIds.delete(checklistTabKey("personal", record.id));
+    await savePersonalChecklistEntries(cloudUser);
+    await saveClosedTabIds(cloudUser);
+
+    activeWorkspaceId = null;
+    activePersonalChecklistId = record.id;
+    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    localStorage.setItem(ACTIVE_PERSONAL_CHECKLIST_KEY, record.id);
+    await connectCloud(cloudUser);
+  } else {
+    localChecklistStore.checklists.push(record);
+    localClosedIds.delete(checklistTabKey("personal", record.id));
+    activeLocalChecklistId = record.id;
+    localChecklistStore.activeId = record.id;
+    localChecklistStore.closedIds = [...localClosedIds];
+    data = record.items.map(normalizeItem);
+    saveLocalChecklistStore(localChecklistStore);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    renderWorkspaceTabs();
+    render();
+  }
+}
+
+/** Remove a personal checklist permanently or remove a shared tab from this account. */
+async function permanentlyDeleteChecklist(kind, id) {
+  const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
+  if (!entry || !entry.closed) return;
+
+  if (kind === "shared") {
+    const confirmed = window.confirm(
+      `Remove "${entry.name}" from your checklist tabs? Other household members will keep access to the shared checklist.`
+    );
+    if (!confirmed) return;
+
+    workspaceEntries = workspaceEntries.filter(item => item.id !== id);
+    closedTabIds.delete(checklistTabKey("shared", id));
+    await saveAccountIndex(cloudUser, {
+      workspaces: workspaceEntries,
+      closedTabs: [...closedTabIds]
+    });
+
+    if (activeWorkspaceId === id) {
+      activeWorkspaceId = null;
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+      const nextOpen = getChecklistEntries().find(item => !item.closed);
+      if (nextOpen) await switchChecklist(nextOpen.kind, nextOpen.id);
+      else await createPersonalChecklist(nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME));
+    } else {
+      renderWorkspaceTabs();
+    }
+
+    notify("Shared checklist removed from your tabs. Other members still have access.");
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `Permanently delete "${entry.name}" and all of its items? This cannot be undone.`
+  );
+  if (!confirmed) return;
+
+  const wasActive = cloudUser
+    ? !activeWorkspaceId && activePersonalChecklistId === id
+    : activeLocalChecklistId === id;
+
+  if (cloudUser) {
+    await waitForCloudSave();
+    await deleteDoc(doc(db, "users", cloudUser.uid, "checklist", id));
+    personalChecklistEntries = personalChecklistEntries.filter(item => item.id !== id);
+    closedTabIds.delete(checklistTabKey("personal", id));
+    await savePersonalChecklistEntries(cloudUser);
+    await saveClosedTabIds(cloudUser);
+
+    if (wasActive) {
+      const nextOpen = getChecklistEntries().find(item => !item.closed);
+      if (nextOpen) {
+        await switchChecklist(nextOpen.kind, nextOpen.id);
+      } else {
+        await createPersonalChecklist(nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME));
+      }
+    } else {
+      renderWorkspaceTabs();
+    }
+  } else {
+    localChecklistStore.checklists = localChecklistStore.checklists.filter(item => item.id !== id);
+    localClosedIds.delete(checklistTabKey("personal", id));
+    localChecklistStore.closedIds = [...localClosedIds];
+
+    if (wasActive) {
+      const nextOpen = getChecklistEntries().find(item => !item.closed);
+      if (nextOpen) {
+        activeLocalChecklistId = nextOpen.id;
+        localChecklistStore.activeId = nextOpen.id;
+        data = nextOpen.items.map(normalizeItem);
+      } else {
+        const fresh = createChecklistRecord(
+          nextChecklistName(getChecklistEntries(), DEFAULT_CHECKLIST_NAME)
+        );
+        localChecklistStore.checklists.push(fresh);
+        activeLocalChecklistId = fresh.id;
+        localChecklistStore.activeId = fresh.id;
+        data = fresh.items.map(normalizeItem);
+      }
+    }
+
+    saveLocalChecklistStore(localChecklistStore);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    renderWorkspaceTabs();
+    render();
+  }
+
+  notify("Checklist permanently deleted.");
+}
+
+/** Return the Firestore document belonging to the active personal or shared checklist. */
+
 function cloudDocument() {
-  return activeWorkspaceId ? checklistRef(db, activeWorkspaceId) : doc(db, "users", cloudUser.uid, "checklist", "current");
+  return activeWorkspaceId
+    ? checklistRef(db, activeWorkspaceId)
+    : doc(db, "users", cloudUser.uid, "checklist", activePersonalChecklistId || "current");
 }
 
 /** Update the account panel with a heading, explanation, and short state label. */
@@ -273,6 +706,10 @@ async function connectCloud(user) {
       // most up-to-date local checklist when setting up cloud sync for the first time.
       await setDoc(reference, {
         items: data,
+        name: activeWorkspaceId
+          ? (workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist")
+          : (personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME),
+        type: DEFAULT_CHECKLIST_TYPE,
         updatedAt: serverTimestamp(),
         schemaVersion: 1
       });
@@ -362,7 +799,15 @@ function queueCloudSave() {
           const latest = await transaction.get(cloudDocument());
           const remoteItems = latest.exists() && Array.isArray(latest.data().items) ? latest.data().items.map(normalizeItem) : [];
           const merged = mergeItems(baseCloudItems || [], data, remoteItems);
-          transaction.set(cloudDocument(), { items: merged, updatedAt: serverTimestamp(), schemaVersion: 1 });
+          transaction.set(cloudDocument(), {
+            items: merged,
+            name: activeWorkspaceId
+              ? (workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist")
+              : (personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME),
+            type: DEFAULT_CHECKLIST_TYPE,
+            updatedAt: serverTimestamp(),
+            schemaVersion: 1
+          });
           return merged;
         });
         baseCloudItems = mergedItems.map(item => ({ ...item }));
@@ -372,7 +817,15 @@ function queueCloudSave() {
           render();
         }
       } else {
-        await setDoc(cloudDocument(), { items: data, updatedAt: serverTimestamp(), schemaVersion: 1 });
+        await setDoc(cloudDocument(), {
+          items: data,
+          name: activeWorkspaceId
+            ? (workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist")
+            : (personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME),
+          type: DEFAULT_CHECKLIST_TYPE,
+          updatedAt: serverTimestamp(),
+          schemaVersion: 1
+        });
         baseCloudItems = data.map(item => ({ ...item }));
       }
       pendingCloudItems = null;
@@ -399,6 +852,19 @@ function queueCloudSave() {
 function save() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+    // Browser-only users keep every checklist in the local collection. Signed-in
+    // users keep the active list as a local recovery copy while Firestore syncs it.
+    if (!cloudUser) {
+      const activeEntry = localChecklistStore.checklists.find(
+        entry => entry.id === activeLocalChecklistId
+      );
+      if (activeEntry) activeEntry.items = data.map(item => ({ ...item }));
+      localChecklistStore.activeId = activeLocalChecklistId;
+      localChecklistStore.closedIds = [...localClosedIds];
+      saveLocalChecklistStore(localChecklistStore);
+    }
+
     queueCloudSave();
   } catch (error) {
     notify("Could not save in this browser. Export a backup to protect your changes.");
@@ -1148,6 +1614,24 @@ $("createAccountBtn").onclick = async () => {
   }
 };
 
+$("newChecklistBtn").onclick = async () => {
+  const entries = getChecklistEntries();
+  const personalEntries = entries.filter(entry => entry.kind === "personal");
+  const suggestedName = nextChecklistName(personalEntries, DEFAULT_CHECKLIST_NAME);
+  const enteredName = prompt("Name this checklist:", suggestedName);
+  if (enteredName === null) return;
+
+  const name = enteredName.trim().slice(0, 60);
+  if (!name) return notify("Enter a name for the checklist.");
+
+  try {
+    await createPersonalChecklist(name);
+    notify(`"${name}" created with the default moving checklist.`);
+  } catch (error) {
+    notify("Could not create checklist: " + error.message);
+  }
+};
+
 $("createWorkspaceBtn").onclick = async () => {
   if (!cloudUser || !cloudReady) return notify("Wait for your current checklist to finish loading first.");
   const enteredName = prompt("Name this shared checklist:", "Moving household");
@@ -1239,6 +1723,26 @@ $("signOutBtn").onclick = async () => {
     }
 
     cloudReady = false;
+
+    if (!activeWorkspaceId) {
+      let localEntry = localChecklistStore.checklists.find(
+        entry => entry.id === activePersonalChecklistId
+      );
+      if (!localEntry) {
+        localEntry = {
+          id: activePersonalChecklistId,
+          name: personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME,
+          type: DEFAULT_CHECKLIST_TYPE,
+          items: []
+        };
+        localChecklistStore.checklists.push(localEntry);
+      }
+      localEntry.items = data.map(item => ({ ...item }));
+      activeLocalChecklistId = localEntry.id;
+      localChecklistStore.activeId = activeLocalChecklistId;
+      saveLocalChecklistStore(localChecklistStore);
+    }
+
     cloudUser = null;
     baseCloudItems = null;
     await signOut(auth);
@@ -1321,6 +1825,18 @@ if (PREVIEW_MODE) {
     if (auth.currentUser) {
       cloudSignOutInProgress = false;
       return;
+    }
+
+    if (!activeWorkspaceId) {
+      let localEntry = localChecklistStore.checklists.find(
+        entry => entry.id === activePersonalChecklistId
+      );
+      if (localEntry) {
+        localEntry.items = data.map(item => ({ ...item }));
+        activeLocalChecklistId = localEntry.id;
+        localChecklistStore.activeId = activeLocalChecklistId;
+        saveLocalChecklistStore(localChecklistStore);
+      }
     }
 
     cloudUser = null;
