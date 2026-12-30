@@ -1,5 +1,5 @@
 import {
-  auth, db, doc, collection, getDocs, getDoc, setDoc, deleteDoc,
+  auth, db, doc, collection, getDocs, getDoc, deleteDoc,
   runTransaction, serverTimestamp, onAuthStateChanged, signOut,
   sendPasswordResetEmail, unlink, linkWithPopup, reauthenticateWithCredential,
   reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, deleteUser
@@ -11,6 +11,61 @@ let currentUser = null;
 function status(message, isError = false) {
   $("accountStatus").textContent = message;
   $("accountStatus").style.color = isError ? "#ffc5c9" : "var(--on-dark-muted)";
+}
+
+function friendlyAuthError(error) {
+  const messages = {
+    "auth/wrong-password": "The password was not accepted. Check it and try again.",
+    "auth/invalid-credential": "The sign-in details could not be verified. Check them and try again.",
+    "auth/requires-recent-login": "Firebase requires a fresh sign-in. Sign out, sign back in, and retry.",
+    "auth/credential-already-in-use": "That Google account is already connected to another checklist account. No data was merged.",
+    "auth/email-already-in-use": "That email address is already associated with an account.",
+    "auth/popup-closed-by-user": "The Google window was closed before the action finished.",
+    "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again.",
+    "auth/network-request-failed": "A network error interrupted the request. Check your connection and try again."
+  };
+  return messages[error?.code] || "The request could not be completed. Please try again.";
+}
+
+function requestPasswordForDeletion() {
+  return new Promise(resolve => {
+    const dialog = $("deleteVerificationDialog");
+    const form = $("deleteVerificationForm");
+    const input = $("deleteVerificationPassword");
+    const cancel = $("cancelDeleteVerification");
+    const finish = value => {
+      form.removeEventListener("submit", submit);
+      cancel.removeEventListener("click", cancelRequest);
+      dialog.removeEventListener("cancel", cancelRequest);
+      input.value = "";
+      if (dialog.open) dialog.close();
+      resolve(value);
+    };
+    const submit = event => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      finish(input.value);
+    };
+    const cancelRequest = () => finish(null);
+    form.addEventListener("submit", submit);
+    cancel.addEventListener("click", cancelRequest);
+    dialog.addEventListener("cancel", cancelRequest, { once: true });
+    dialog.showModal();
+    input.focus();
+  });
+}
+
+function clearLocalChecklistData() {
+  const keys = [
+    "apartmentMovingChecklists.v1",
+    "apartmentMovingActiveChecklistId.v1",
+    "apartmentMovingSharedWorkspaceId",
+    "apartmentMoveMaster.v5",
+    "apartmentMoveMaster.v4",
+    "apartmentMoveMaster.v3",
+    "apartmentMoveMaster.v2"
+  ];
+  for (const key of keys) localStorage.removeItem(key);
 }
 
 function providersFor(user) {
@@ -80,7 +135,7 @@ $("googleAction").addEventListener("click", async () => {
       "auth/popup-closed-by-user": "The Google sign-in window was closed before the connection finished.",
       "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again."
     };
-    status(messages[error.code] || error.message, true);
+    status(messages[error.code] || friendlyAuthError(error), true);
   }
 });
 
@@ -91,7 +146,7 @@ $("resetPassword").addEventListener("click", async () => {
     await sendPasswordResetEmail(auth, currentUser.email);
     status("Password-reset email sent to " + currentUser.email + ". Check your inbox and follow the link.");
   } catch (error) {
-    status(error.message, true);
+    status(friendlyAuthError(error), true);
   }
 });
 
@@ -100,14 +155,14 @@ $("accountSignOut").addEventListener("click", async () => {
     await signOut(auth);
     location.href = "./index.html";
   } catch (error) {
-    status("Could not sign out: " + error.message, true);
+    status("Could not sign out: " + friendlyAuthError(error), true);
   }
 });
 
 async function reauthenticateForDeletion(user) {
   const providers = providersFor(user);
   if (providers.has("password")) {
-    const password = window.prompt("For security, enter your current password to confirm account deletion:");
+    const password = await requestPasswordForDeletion();
     if (password === null) return false;
     const credential = EmailAuthProvider.credential(user.email, password);
     await reauthenticateWithCredential(user, credential);
@@ -117,65 +172,93 @@ async function reauthenticateForDeletion(user) {
     await reauthenticateWithPopup(user, new GoogleAuthProvider());
     return true;
   }
-  throw new Error("This account has no supported sign-in method for security verification. Contact support before deleting it.");
+  throw new Error("This account has no supported sign-in method for security verification.");
 }
 
 async function removeAccountData(user) {
   const uid = user.uid;
-  const workspacesSnapshot = await getDoc(doc(db, "users", uid, "workspaces", "index"));
+  const indexReference = doc(db, "users", uid, "workspaces", "index");
+  const workspacesSnapshot = await getDoc(indexReference);
   const workspaceIds = Array.isArray(workspacesSnapshot.data()?.workspaces)
-    ? [...new Set(workspacesSnapshot.data().workspaces.map(entry => entry?.id).filter(Boolean))]
+    ? [...new Set(workspacesSnapshot.data().workspaces
+        .map(entry => entry?.id)
+        .filter(id => typeof id === "string" && id.length > 0 && id.length <= 128))]
     : [];
 
-  // Shared lists owned by this user are tombstoned and emptied. Other members'
-  // live listeners detect the deletion and remove the shared tab from their accounts.
   for (const workspaceId of workspaceIds) {
-    const householdRef = doc(db, "households", workspaceId);
+    const householdReference = doc(db, "households", workspaceId);
+    const membershipReference = doc(db, "households", workspaceId, "members", uid);
+    const checklistReference = doc(db, "households", workspaceId, "checklist", "current");
     const [household, membership] = await Promise.all([
-      getDoc(householdRef),
-      getDoc(doc(db, "households", workspaceId, "members", uid))
+      getDoc(householdReference),
+      getDoc(membershipReference)
     ]);
-    if (!membership.exists() || !household.exists()) continue;
+    if (!household.exists()) continue;
 
     if (household.data().ownerUid === uid) {
-      await setDoc(doc(db, "households", workspaceId, "checklist", "current"), {
-        items: [],
-        name: household.data().name || "Deleted shared checklist",
-        deleted: true,
-        deletedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        schemaVersion: 1
+      // Tombstone the shared checklist and scrub the departing owner's
+      // household identity/membership in one transaction.
+      await runTransaction(db, async transaction => {
+        const [freshHousehold, freshMembership, freshChecklist] = await Promise.all([
+          transaction.get(householdReference),
+          transaction.get(membershipReference),
+          transaction.get(checklistReference)
+        ]);
+        if (!freshHousehold.exists() || freshHousehold.data().ownerUid !== uid) return;
+
+        transaction.set(checklistReference, {
+          items: [],
+          name: "Deleted shared checklist",
+          deleted: true,
+          deletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          schemaVersion: 1
+        });
+        transaction.update(householdReference, {
+          ownerUid: null,
+          name: "Deleted shared checklist",
+          memberCount: 0
+        });
+        if (freshMembership.exists()) transaction.delete(membershipReference);
       });
-    } else {
+    } else if (membership.exists()) {
+      // A departing non-owner is removed without affecting the shared list.
       await runTransaction(db, async transaction => {
         const [freshHousehold, freshMembership] = await Promise.all([
-          transaction.get(householdRef),
-          transaction.get(doc(db, "households", workspaceId, "members", uid))
+          transaction.get(householdReference),
+          transaction.get(membershipReference)
         ]);
         if (!freshMembership.exists()) return;
         if (freshHousehold.exists() && Number.isInteger(freshHousehold.data().memberCount)) {
-          transaction.update(householdRef, { memberCount: Math.max(0, freshHousehold.data().memberCount - 1) });
+          transaction.update(householdReference, {
+            memberCount: Math.max(0, freshHousehold.data().memberCount - 1)
+          });
         }
-        transaction.delete(doc(db, "households", workspaceId, "members", uid));
+        transaction.delete(membershipReference);
       });
     }
   }
 
-  // Remove the user's personal checklist documents and private tab indexes.
+  // Delete personal content first. Keep the shared-workspace index until last
+  // so a failed cleanup can be retried with the household IDs still available.
   const [personalDocs, workspaceDocs] = await Promise.all([
     getDocs(collection(db, "users", uid, "checklist")),
     getDocs(collection(db, "users", uid, "workspaces"))
   ]);
-  for (const snapshot of [...personalDocs.docs, ...workspaceDocs.docs]) {
-    await deleteDoc(snapshot.ref);
+  for (const snapshot of personalDocs.docs) await deleteDoc(snapshot.ref);
+
+  const indexDoc = workspaceDocs.docs.find(snapshot => snapshot.id === "index");
+  for (const snapshot of workspaceDocs.docs) {
+    if (snapshot.id !== "index") await deleteDoc(snapshot.ref);
   }
+  if (indexDoc) await deleteDoc(indexDoc.ref);
 }
 
 $("deleteAccount").addEventListener("click", async () => {
   const user = currentUser;
   if (!user) return;
   const confirmed = window.confirm(
-    "Permanently delete this account? Your personal cloud checklists will be deleted. Shared checklists you own will be deleted for everyone; shared checklists you joined will remain for the other members. This cannot be undone."
+    "Permanently delete this account? Your personal cloud checklists and checklist copies stored in this browser will be deleted. Shared checklists you own will be deleted for everyone; shared checklists you joined will remain for the other members. This cannot be undone."
   );
   if (!confirmed) return;
 
@@ -189,12 +272,11 @@ $("deleteAccount").addEventListener("click", async () => {
     status("Removing your saved checklist data…");
     await removeAccountData(user);
     await deleteUser(user);
+    clearLocalChecklistData();
     status("Your account has been deleted. Redirecting…");
-    location.href = "./index.html";
+    location.replace("./index.html");
   } catch (error) {
-    const message = error.code === "auth/requires-recent-login"
-      ? "Firebase requires a fresh sign-in before deleting this account. Sign out, sign in again, and retry."
-      : error.message;
-    status("Account deletion did not finish: " + message, true);
+    status("Account deletion did not finish: " + friendlyAuthError(error) +
+      " Any remaining cleanup can be retried from this page.", true);
   }
 });
