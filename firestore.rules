@@ -27,13 +27,23 @@ service cloud.firestore {
         && request.resource.data.memberCount == 1;
       allow read: if signedIn();
       allow update: if signedIn()
-        && getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
         && request.resource.data.memberCount is int
         && request.resource.data.memberCount <= 10
         && (
-          ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
-          || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
+          (
+            getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+            && (
+              ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
+              || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
+            )
+          )
+          || (
+            get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+            && !existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
+            && 'memberCount' in resource.data
+            && request.resource.data.memberCount == resource.data.memberCount - 1
+          )
         );
       allow delete: if false;
 
@@ -54,6 +64,7 @@ service cloud.firestore {
               && request.resource.data.inviteToken is string
               && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken))
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
+              && get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.expiresAt > request.time
               && !('usedBy' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
               // Membership creation and invite consumption must be atomic.
@@ -68,7 +79,17 @@ service cloud.firestore {
             )
           );
 
-        allow update, delete: if false;
+        allow update: if false;
+        // A non-owner may leave a household; membership removal and the
+        // matching memberCount decrement must happen in the same transaction.
+        allow delete: if signedIn()
+          && request.auth.uid == memberUid
+          && resource.data.role == 'member'
+          && (
+            !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
+            || getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount
+              == get(/databases/$(database)/documents/households/$(householdId)).data.memberCount - 1
+          );
       }
 
       match /checklist/{documentId} {
@@ -84,6 +105,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.workspaceId is string
         && isHouseholdMember(request.resource.data.workspaceId)
+        && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
         && request.resource.data.expiresAt > request.time
         && request.resource.data.keys().hasOnly(['workspaceId', 'createdBy', 'createdAt', 'expiresAt']);
       allow update: if signedIn()
