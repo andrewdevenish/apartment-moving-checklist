@@ -1973,3 +1973,16 @@ dialog::backdrop {
     overflow:hidden;
   }
 }
+
+.project-list {
+  flex:1 1 auto;
+}
+@media(max-width:760px) {
+  .project-sidebar.collapsed {
+    align-items:stretch;
+    padding:18px 13px max(16px,env(safe-area-inset-bottom,0px));
+  }
+  .project-sidebar.collapsed .project-sidebar-header {
+    justify-content:space-between;
+  }
+}
