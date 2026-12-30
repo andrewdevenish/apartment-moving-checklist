@@ -68,7 +68,6 @@ export {
   reauthenticateWithCredential,
   reauthenticateWithPopup,
   EmailAuthProvider,
-  GoogleAuthProvider,
   deleteUser,
   doc,
   collection,
