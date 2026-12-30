@@ -80,7 +80,9 @@ service cloud.firestore {
 
       match /members/{memberUid} {
         // A user may inspect their own membership record before accepting again.
-        allow read: if signedIn() && (request.auth.uid == memberUid || isHouseholdMember(householdId));
+        // Members can read only their own membership record. Household
+        // membership checks in other rules use exists() internally.
+        allow read: if signedIn() && request.auth.uid == memberUid;
 
         allow create: if signedIn()
           && request.auth.uid == memberUid
