@@ -734,11 +734,11 @@ function cloudDocument() {
 function friendlyAuthMessage(error) {
   const messages = {
     "auth/invalid-email": "Enter a valid email address.",
-    "auth/weak-password": "Choose a stronger password with at least six characters.",
+    "auth/weak-password": "Choose a stronger password with at least eight characters.",
     "auth/invalid-credential": "The email address or password could not be verified.",
     "auth/user-not-found": "The email address or password could not be verified.",
     "auth/wrong-password": "The email address or password could not be verified.",
-    "auth/email-already-in-use": "That email address is already associated with an account.",
+    "auth/email-already-in-use": "An account could not be created with those details. Try signing in or resetting your password instead.",
     "auth/credential-already-in-use": "That Google account is already connected to another checklist account. No data was merged.",
     "auth/popup-closed-by-user": "The Google window was closed before sign-in finished.",
     "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again.",
@@ -1773,6 +1773,10 @@ $("googleSignInBtn").onclick = async () => {
 
 $("createAccountBtn").onclick = async () => {
   if (!$("authForm").reportValidity()) return;
+  if ($("authPassword").value.length < 8) {
+    $("authDialogMessage").textContent = "Use a password with at least eight characters for a new account.";
+    return;
+  }
   try {
     await createUserWithEmailAndPassword(
       auth,
