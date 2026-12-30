@@ -1,7 +1,7 @@
 import {
   auth, db, doc, collection, getDocs, getDoc, setDoc, deleteDoc,
   runTransaction, serverTimestamp, onAuthStateChanged, signOut,
-  sendPasswordResetEmail, unlink, reauthenticateWithCredential,
+  sendPasswordResetEmail, unlink, linkWithPopup, reauthenticateWithCredential,
   reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, deleteUser
 } from "./firebase.js";
 
@@ -64,10 +64,12 @@ $("googleAction").addEventListener("click", async () => {
   if (!currentUser) return;
   try {
     if (providersFor(currentUser).has("google.com")) {
-      await unlink(currentUser, "google.com");
+      const result = await unlink(currentUser, "google.com");
+      currentUser = result.user;
       status("Google has been disconnected from your account.");
     } else {
-      await linkWithGoogle(currentUser);
+      const result = await linkWithPopup(currentUser, new GoogleAuthProvider());
+      currentUser = result.user;
       status("Google is now connected to this account.");
     }
     renderAccount(auth.currentUser);
@@ -82,10 +84,6 @@ $("googleAction").addEventListener("click", async () => {
   }
 });
 
-async function linkWithGoogle(user) {
-  const { linkWithPopup } = await import("./firebase.js");
-  return linkWithPopup(user, new GoogleAuthProvider());
-}
 
 $("resetPassword").addEventListener("click", async () => {
   if (!currentUser?.email) return;
