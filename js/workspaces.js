@@ -31,9 +31,27 @@ function createToken() {
 /** Create a separate household and seed it with a copy of the current list. */
 export async function createHousehold(db, user, items, name = "Moving household") {
   const id = crypto.randomUUID();
+  const safeName = String(name || "Moving household").trim().slice(0, 60) || "Moving household";
+  const indexReference = doc(db, "users", user.uid, "workspaces", "index");
+
+  // Register the ID first so account deletion can still find and clean up a
+  // household if a later Firestore write is interrupted.
+  await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(indexReference);
+    const existing = snapshot.exists() ? snapshot.data() : {};
+    const entries = Array.isArray(existing.workspaces) ? existing.workspaces : [];
+    const nextEntries = entries.filter(entry => entry && entry.id !== id);
+    nextEntries.push({ id, name: safeName, type: DEFAULT_CHECKLIST_TYPE });
+    transaction.set(indexReference, {
+      ...existing,
+      workspaces: nextEntries,
+      updatedAt: serverTimestamp()
+    });
+  });
+
   await setDoc(householdRef(db, id), {
     ownerUid: user.uid,
-    name: String(name || "Moving household").trim().slice(0, 60),
+    name: safeName,
     createdAt: serverTimestamp(),
     schemaVersion: 1,
     memberCount: 1
@@ -44,7 +62,7 @@ export async function createHousehold(db, user, items, name = "Moving household"
   });
   await setDoc(checklistRef(db, id), {
     items,
-    name: String(name || "Moving household").trim().slice(0, 60),
+    name: safeName,
     type: DEFAULT_CHECKLIST_TYPE,
     updatedAt: serverTimestamp(),
     schemaVersion: 1
@@ -52,7 +70,7 @@ export async function createHousehold(db, user, items, name = "Moving household"
   return id;
 }
 
-/** Create an invitation that expires after seven days. */
+/** Create a private, single-use invitation that expires after seven days. */
 export async function createInvite(db, user, workspaceId) {
   const sharedChecklist = await getDoc(checklistRef(db, workspaceId));
   if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true) {
@@ -62,17 +80,30 @@ export async function createInvite(db, user, workspaceId) {
   if (members.size >= 10) {
     throw new Error("This shared checklist already has its maximum of 10 users.");
   }
+
   const token = createToken();
-  await setDoc(doc(db, "householdInvites", token), {
-    workspaceId,
-    createdBy: user.uid,
-    createdAt: serverTimestamp(),
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  const inviteReference = doc(db, "householdInvites", token);
+  const trackingReference = doc(db, "users", user.uid, "createdInvites", token);
+
+  // Store the invitation and a private owner-side reference atomically. This
+  // lets account deletion revoke outstanding invitations without listing the
+  // global invitation collection.
+  await runTransaction(db, async transaction => {
+    transaction.set(inviteReference, {
+      workspaceId,
+      createdBy: user.uid,
+      createdAt: serverTimestamp(),
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    });
+    transaction.set(trackingReference, {
+      workspaceId,
+      createdAt: serverTimestamp()
+    });
   });
   return token;
 }
 
-/** Redeem an invite. Firestore rules independently validate the token. */
+/** Redeem an invitation and record the membership in the same transaction. */
 export async function acceptInvite(db, user, token) {
   if (!/^[a-f0-9]{64}$/i.test(token)) {
     throw new Error("That invitation link is not valid.");
@@ -91,23 +122,49 @@ export async function acceptInvite(db, user, token) {
       throw new Error("This invitation has expired or is invalid.");
     }
 
-    const membershipReference = memberRef(db, invite.workspaceId, user.uid);
-    const membership = await transaction.get(membershipReference);
-    if (membership.exists()) return invite.workspaceId;
+    const workspaceId = invite.workspaceId;
+    const membershipReference = memberRef(db, workspaceId, user.uid);
+    const householdReference = householdRef(db, workspaceId);
+    const indexReference = doc(db, "users", user.uid, "workspaces", "index");
+    const [membership, householdSnapshot, indexSnapshot] = await Promise.all([
+      transaction.get(membershipReference),
+      transaction.get(householdReference),
+      transaction.get(indexReference)
+    ]);
+
+    if (!householdSnapshot.exists()) {
+      throw new Error("This shared checklist no longer exists.");
+    }
+
+    const household = householdSnapshot.data();
+    const existingIndex = indexSnapshot.exists() ? indexSnapshot.data() : {};
+    const entries = Array.isArray(existingIndex.workspaces) ? existingIndex.workspaces : [];
+    const nextEntries = entries.filter(entry => entry && entry.id !== workspaceId);
+    nextEntries.push({
+      id: workspaceId,
+      name: String(household.name || "Shared checklist").slice(0, 60),
+      type: DEFAULT_CHECKLIST_TYPE
+    });
+
+    // Make acceptance idempotent while repairing a missing private index.
+    if (membership.exists()) {
+      transaction.set(indexReference, {
+        ...existingIndex,
+        workspaces: nextEntries,
+        updatedAt: serverTimestamp()
+      });
+      return workspaceId;
+    }
 
     if (invite.usedBy && invite.usedBy !== user.uid) {
       throw new Error("This invitation has already been used.");
     }
 
-    // Increment the household counter atomically with membership creation.
-    // Concurrent acceptances therefore retry against the latest count.
-    const householdReference = householdRef(db, invite.workspaceId);
-    const householdSnapshot = await transaction.get(householdReference);
-    const sharedChecklistSnapshot = await transaction.get(checklistRef(db, invite.workspaceId));
-    if (!householdSnapshot.exists() || !sharedChecklistSnapshot.exists() || sharedChecklistSnapshot.data().deleted === true) {
-      throw new Error("This shared checklist no longer exists.");
-    }
-    const storedCount = householdSnapshot.data().memberCount;
+    // The client deliberately does not read the shared checklist before
+    // joining: Firestore rules allow checklist reads only after membership.
+    // The membership-create rule independently checks that the checklist is
+    // not deleted and that the invitation is still valid.
+    const storedCount = household.memberCount;
     const currentCount = Number.isInteger(storedCount)
       ? storedCount
       : Number.isInteger(invite.memberCountAtCreation) ? invite.memberCountAtCreation : 10;
@@ -125,7 +182,12 @@ export async function acceptInvite(db, user, token) {
       usedBy: user.uid,
       usedAt: serverTimestamp()
     });
-    return invite.workspaceId;
+    transaction.set(indexReference, {
+      ...existingIndex,
+      workspaces: nextEntries,
+      updatedAt: serverTimestamp()
+    });
+    return workspaceId;
   });
 }
 
