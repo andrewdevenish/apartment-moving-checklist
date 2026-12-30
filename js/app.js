@@ -730,6 +730,23 @@ function cloudDocument() {
 }
 
 /** Update the account panel with a heading, explanation, and short state label. */
+function friendlyAuthMessage(error) {
+  const messages = {
+    "auth/invalid-email": "Enter a valid email address.",
+    "auth/weak-password": "Choose a stronger password with at least six characters.",
+    "auth/invalid-credential": "The email address or password could not be verified.",
+    "auth/user-not-found": "The email address or password could not be verified.",
+    "auth/wrong-password": "The email address or password could not be verified.",
+    "auth/email-already-in-use": "That email address is already associated with an account.",
+    "auth/credential-already-in-use": "That Google account is already connected to another checklist account. No data was merged.",
+    "auth/popup-closed-by-user": "The Google window was closed before sign-in finished.",
+    "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again.",
+    "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in.",
+    "auth/network-request-failed": "A network error interrupted the request. Check your connection and try again."
+  };
+  return messages[error?.code] || "The sign-in or account request could not be completed. Check your details and try again.";
+}
+
 function setCloudStatus(heading, message, state) {
   $("cloudHeading").textContent = heading;
   $("cloudMessage").textContent = message;
@@ -1718,8 +1735,9 @@ $("authForm").onsubmit = async event => {
     );
     $("authPassword").value = "";
   } catch (error) {
-    $("authDialogMessage").textContent = error.message;
-    setCloudStatus("Sign-in failed", error.message, "Not signed in");
+    const message = friendlyAuthMessage(error);
+    $("authDialogMessage").textContent = message;
+    setCloudStatus("Sign-in failed", message, "Not signed in");
   }
 };
 
@@ -1734,13 +1752,14 @@ $("googleSignInBtn").onclick = async () => {
       "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.",
       "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
     };
-    const message = messages[error.code] || error.message;
+    const message = messages[error.code] || friendlyAuthMessage(error);
     $("authDialogMessage").textContent = message;
     setCloudStatus("Google sign-in failed", message, "Not signed in");
   }
 };
 
 $("createAccountBtn").onclick = async () => {
+  if (!$("authForm").reportValidity()) return;
   try {
     await createUserWithEmailAndPassword(
       auth,
@@ -1749,8 +1768,9 @@ $("createAccountBtn").onclick = async () => {
     );
     $("authPassword").value = "";
   } catch (error) {
-    $("authDialogMessage").textContent = error.message;
-    setCloudStatus("Account creation failed", error.message, "Not signed in");
+    const message = friendlyAuthMessage(error);
+    $("authDialogMessage").textContent = message;
+    setCloudStatus("Account creation failed", message, "Not signed in");
   }
 };
 
@@ -1857,7 +1877,7 @@ $("linkGoogleBtn").onclick = async () => {
       "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again.",
       "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
     };
-    setCloudStatus("Google account was not linked", messages[error.code] || error.message, "Not linked");
+    setCloudStatus("Google account was not linked", messages[error.code] || friendlyAuthMessage(error), "Not linked");
   }
 };
 
@@ -1914,7 +1934,7 @@ $("signOutBtn").onclick = async () => {
     );
   } catch (error) {
     cloudSignOutInProgress = false;
-    setCloudStatus("Could not sign out", error.message, "Still signed in");
+    setCloudStatus("Could not sign out", "Sign-out could not be completed. Please try again.", "Still signed in");
   }
 };
 
