@@ -386,6 +386,7 @@ function renderWorkspaceTabs() {
               <div class="closed-checklist-name">
                 <strong>${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</strong>
                 <span>${kindLabel}</span>
+                <span class="closed-checklist-stats">Loading checklist details…</span>
               </div>
               <div class="closed-checklist-actions">
                 <button class="btn" type="button" data-reopen-tab="${escapeHtml(entry.id)}" data-kind="${entry.kind}">Reopen</button>
@@ -395,6 +396,31 @@ function renderWorkspaceTabs() {
           `;
         }).join("")
       : '<p class="small closed-empty">No closed checklists.</p>';
+
+    list.querySelectorAll(".closed-checklist-row").forEach((row, index) => {
+      const entry = closedEntries[index];
+      const stats = row.querySelector(".closed-checklist-stats");
+      const updateStats = items => {
+        const safeItems = Array.isArray(items) ? items : [];
+        const categories = new Set(
+          safeItems
+            .map(item => String(item?.cat || "").trim().toLocaleLowerCase())
+            .filter(Boolean)
+        );
+        stats.textContent = `${safeItems.length} items · ${categories.size} categories`;
+      };
+
+      if (!cloudUser) {
+        updateStats(entry.items);
+      } else {
+        const reference = entry.kind === "shared"
+          ? checklistRef(db, entry.id)
+          : doc(db, "users", cloudUser.uid, "checklist", entry.id);
+        getDoc(reference)
+          .then(snapshot => updateStats(snapshot.exists() ? snapshot.data().items : []))
+          .catch(() => { stats.textContent = "Checklist details unavailable"; });
+      }
+    });
 
     list.querySelectorAll("[data-reopen-tab]").forEach(button => {
       button.onclick = () => reopenChecklist(button.dataset.kind, button.dataset.reopenTab);
