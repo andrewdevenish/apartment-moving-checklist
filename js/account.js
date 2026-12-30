@@ -156,7 +156,7 @@ async function removeAccountData(user) {
         ]);
         if (!freshMembership.exists()) return;
         if (freshHousehold.exists() && Number.isInteger(freshHousehold.data().memberCount)) {
-          transaction.update(householdRef, { memberCount: Math.max(1, freshHousehold.data().memberCount - 1) });
+          transaction.update(householdRef, { memberCount: Math.max(0, freshHousehold.data().memberCount - 1) });
         }
         transaction.delete(doc(db, "households", workspaceId, "members", uid));
       });
