@@ -482,6 +482,14 @@ function renderWorkspaceTabs() {
                   ${entry.kind === "shared" ? '<span class="project-resource-kind">Shared</span>' : ""}
                 </button>
                 <button
+                  class="project-resource-move"
+                  type="button"
+                  data-move-project-checklist="${escapeHtml(entry.id)}"
+                  data-kind="${entry.kind}"
+                  aria-label="Move ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)} to another project"
+                  title="Move to another project"
+                >⇢</button>
+                <button
                   class="project-resource-close"
                   type="button"
                   data-close-project-checklist="${escapeHtml(entry.id)}"
@@ -545,6 +553,10 @@ function renderWorkspaceTabs() {
 
     projectList.querySelectorAll("[data-close-project-checklist]").forEach(button => {
       button.onclick = () => void closeChecklist(button.dataset.kind, button.dataset.closeProjectChecklist);
+    });
+
+    projectList.querySelectorAll("[data-move-project-checklist]").forEach(button => {
+      button.onclick = () => void moveChecklistToProject(button.dataset.kind, button.dataset.moveProjectChecklist);
     });
 
     projectList.querySelectorAll("[data-add-project-checklist]").forEach(button => {
@@ -803,6 +815,40 @@ async function createPersonalChecklist(name, requestedProjectId = activeProjectI
 }
 
 
+/** Move a checklist reference between projects without changing its contents. */
+async function moveChecklistToProject(kind, id) {
+  const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
+  if (!entry) return;
+
+  const resource = createProjectResource({
+    type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+    sourceId: id,
+    sourceKind: kind,
+    title: entry.name
+  });
+  const currentProject = findProjectForResource(projectStore, resource);
+  const destinations = projectStore.projects.filter(project => project.id !== currentProject?.id);
+  if (!destinations.length) {
+    return notify("Create another project before moving this checklist.");
+  }
+
+  const choices = destinations.map((project, index) => `${index + 1}. ${project.name}`).join("\n");
+  const answer = prompt(`Move "${entry.name}" to which project?\n\n${choices}\n\nEnter a number:`, "1");
+  if (answer === null) return;
+
+  const selectedIndex = Number(answer) - 1;
+  if (!Number.isInteger(selectedIndex) || selectedIndex < 0 || selectedIndex >= destinations.length) {
+    return notify("That project selection was not valid.");
+  }
+
+  const destination = destinations[selectedIndex];
+  addProjectResource(projectStore, destination.id, resource);
+  if (activeProjectId === currentProject?.id) activeProjectId = destination.id;
+  await saveProjectIndex();
+  renderWorkspaceTabs();
+  notify(`"${entry.name}" moved to "${destination.name}".`);
+}
+
 /** Create an additional checklist inside the selected project. */
 async function createChecklistForProject(projectId) {
   const project = projectStore.projects.find(entry => entry.id === projectId);
@@ -1014,10 +1060,21 @@ async function permanentlyDeleteChecklist(kind, id) {
       } else {
         const fresh = createChecklistRecord(DEFAULT_CHECKLIST_NAME);
         localChecklistStore.checklists.push(fresh);
+        const targetProject = projectStore.projects.find(project => project.id === activeProjectId) ||
+          projectStore.projects[0];
+        addProjectResource(projectStore, targetProject.id, createProjectResource({
+          type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+          sourceId: fresh.id,
+          sourceKind: "personal",
+          title: fresh.name
+        }));
         activeLocalChecklistId = fresh.id;
         localChecklistStore.activeId = fresh.id;
         data = fresh.items.map(normalizeItem);
       }
+
+      selectProjectForChecklist("personal", activeLocalChecklistId);
+      await saveProjectIndex();
     }
 
     saveLocalChecklistStore(localChecklistStore);
