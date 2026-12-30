@@ -7,7 +7,7 @@
 - Hosting: GitHub Pages, published from the root of the `main` branch.
 - Backend: Firebase Authentication and Cloud Firestore.
 - Firebase project ID: `apartment-moving-checklist`
-- Firestore user data path: `users/{userId}/checklist/{documentId}`
+- Personal Firestore data path: `users/{userId}/checklist/{checklistId}`
 
 This is an actively used personal application. Preserve existing user data and working behaviour. The owner is not a professional developer; explain technical changes and risks in plain English.
 
@@ -31,6 +31,7 @@ This is an actively used personal application. Preserve existing user data and w
 - Filtering, searching, sorting, category views, and manual ordering.
 - Manual drag reordering must remain scoped to the item's own category and persist across refreshes/devices where supported.
 - Import/export backup functionality.
+- Browser-style tabs for multiple personal checklists, closed-tab recovery, and permanent deletion.
 - Responsive usability on desktop and mobile browsers.
 - Existing seeded checklist data and user-created checklist entries.
 
@@ -78,3 +79,14 @@ Prioritize regression checks for:
 - Before risky actions, state what could be affected and request approval.
 - Do not present speculative testing as completed testing.
 - At the end of a task, provide a concise summary, branch/commit details, tests performed, limitations, and the live URL if production was updated.
+
+
+## Multiple checklist tabs
+
+Personal checklists remain individual documents below the user's existing
+`checklist` collection. The legacy `current` document is preserved for existing
+accounts. The `workspaces/index` document stores only personal/shared checklist
+metadata and each user's closed-tab IDs. Browser-only checklists use the local
+collection key `apartmentMovingChecklists.v1`. The current checklist type is
+`moving`; extend the type registry in `js/checklists.js` when a future checklist
+family is explicitly introduced. Never copy item content into the public repository.
