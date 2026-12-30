@@ -54,7 +54,15 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid', 'name', 'memberCount'])
           && request.resource.data.ownerUid == null
           && request.resource.data.name == 'Deleted shared checklist'
-          && request.resource.data.memberCount == 0
+          && (
+            (
+              'memberCount' in resource.data
+              && request.resource.data.memberCount
+                == resource.data.memberCount
+                  - (exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)) ? 1 : 0)
+            )
+            || (!('memberCount' in resource.data) && request.resource.data.memberCount == 0)
+          )
         )
       );
       allow delete: if false;
@@ -118,8 +126,15 @@ service cloud.firestore {
         allow read: if isHouseholdMember(householdId);
         // A deletion tombstone is permanent: no member or older client can
         // overwrite it, remove it, or recreate the deleted checklist.
-        allow create: if isHouseholdMember(householdId)
-          && request.resource.data.deleted != true;
+        allow create: if (
+          isHouseholdMember(householdId)
+          && request.resource.data.deleted != true
+        ) || (
+          signedIn()
+          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+          && request.resource.data.deleted == true
+          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
+        );
         allow update: if isHouseholdMember(householdId)
           && resource.data.deleted != true;
         allow delete: if false;
