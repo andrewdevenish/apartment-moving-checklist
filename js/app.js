@@ -212,6 +212,7 @@ function selectProjectForChecklist(kind, id) {
   if (project) {
     activeProjectId = project.id;
     projectStore.activeProjectId = project.id;
+    project.collapsed = false;
   }
 }
 
@@ -843,7 +844,10 @@ async function moveChecklistToProject(kind, id) {
 
   const destination = destinations[selectedIndex];
   addProjectResource(projectStore, destination.id, resource);
-  if (activeProjectId === currentProject?.id) activeProjectId = destination.id;
+  if (activeProjectId === currentProject?.id) {
+    activeProjectId = destination.id;
+    destination.collapsed = false;
+  }
   await saveProjectIndex();
   renderWorkspaceTabs();
   notify(`"${entry.name}" moved to "${destination.name}".`);
@@ -908,6 +912,9 @@ async function deleteProject(projectId) {
   }
 
   const destination = remaining[0];
+  if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) {
+    destination.collapsed = false;
+  }
   for (const resource of project.resources || []) {
     const alreadyThere = destination.resources.some(entry =>
       entry.type === resource.type &&
