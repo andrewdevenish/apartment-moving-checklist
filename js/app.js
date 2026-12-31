@@ -72,7 +72,8 @@ import {
   normalizeProjectNotebook,
   loadLocalProjectNotebook,
   saveLocalProjectNotebook,
-  removeLocalProjectNotebook
+  removeLocalProjectNotebook,
+  mergeProjectNotebook
 } from "./notes.js";
 
 import {
@@ -185,6 +186,7 @@ let selectedNote = null;
 let notebookCache = new Map();
 let notebookCacheOwner = null;
 const notebookLoadPromises = new Map();
+const notebookBaseSnapshots = new Map();
 const notebookSubscriptions = new Map();
 const notebookSaveTimers = new Map();
 const notebookWritePromises = new Map();
@@ -310,6 +312,7 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
     clearNotebookSubscriptions();
     notebookCache.clear();
     notebookLoadPromises.clear();
+    notebookBaseSnapshots.clear();
     notebookCacheOwner = owner;
   }
   if (notebookCache.has(notebookId)) return notebookCache.get(notebookId);
@@ -327,8 +330,12 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
     let remoteMissing = false;
     if (cloudUser && sharedProjectId) {
       const snapshot = await getDoc(sharedProjectResourceRef(db, sharedProjectId, notebookId));
-      if (snapshot.exists() && snapshot.data()?.deleted !== true) saved = snapshot.data()?.payload || null;
-      else remoteMissing = true;
+      if (snapshot.exists() && snapshot.data()?.deleted !== true && snapshot.data()?.resourceType === "notes") {
+        saved = snapshot.data()?.payload || null;
+        notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(saved, notebookId));
+      } else {
+        remoteMissing = true;
+      }
     } else if (cloudUser) {
       const snapshot = await getDoc(projectNotebookRef(cloudUser.uid, notebookId));
       if (snapshot.exists()) saved = snapshot.data();
@@ -354,9 +361,12 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
             renderWorkspaceTabs();
             return;
           }
+          if (snapshot.data()?.resourceType !== "notes") return;
           const editor = $("projectList")?.querySelector(".project-notes-editor");
           if (editor && editor.contains(document.activeElement)) return;
-          notebookCache.set(notebookId, normalizeProjectNotebook(snapshot.data()?.payload || {}, notebookId));
+          const incoming = normalizeProjectNotebook(snapshot.data()?.payload || {}, notebookId);
+          notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(incoming, notebookId));
+          notebookCache.set(notebookId, incoming);
           if (selectedNote?.notebookId === notebookId) renderWorkspaceTabs();
         }, error => notify("Notebook sync failed: " + error.message));
         notebookSubscriptions.set(notebookId, unsubscribe);
@@ -400,15 +410,56 @@ async function saveProjectNotebook(notebookId) {
   const reference = sharedProjectId
     ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
     : projectNotebookRef(ownerUid, notebookId);
-  const writeContent = sharedProjectId
-    ? { resourceType: "notes", title: snapshot.title, payload: snapshot, updatedAt: serverTimestamp(), schemaVersion: 1 }
-    : { ...snapshot, updatedAt: serverTimestamp() };
-
+  const sharedResource = (containingProject?.resources || []).find(resource =>
+    resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
+  );
   const previousWrite = notebookWritePromises.get(notebookId) || Promise.resolve();
-  const write = previousWrite.catch(() => {}).then(() => setDoc(reference, writeContent));
+  const write = previousWrite.catch(() => {}).then(async () => {
+    if (!sharedProjectId) {
+      await setDoc(reference, { ...snapshot, updatedAt: serverTimestamp() });
+      return snapshot;
+    }
+
+    const hasBase = notebookBaseSnapshots.has(notebookId);
+    const base = notebookBaseSnapshots.get(notebookId);
+    return runTransaction(db, async transaction => {
+      const latest = await transaction.get(reference);
+      let merged;
+      let order = Number.isInteger(sharedResource?.order) ? sharedResource.order : Math.max(0, containingProject.resources.findIndex(resource => resource.sourceId === notebookId));
+      if (!latest.exists()) {
+        if (!hasBase || base !== null) {
+          throw new Error("This shared notebook is missing or was deleted. Your local edits were not uploaded.");
+        }
+        merged = snapshot;
+      } else {
+        const latestData = latest.data();
+        if (latestData.deleted === true || latestData.resourceType !== "notes") {
+          throw new Error("This shared notebook is no longer available. Your local edits were not uploaded.");
+        }
+        if (!hasBase || !base) {
+          throw new Error("The latest shared notebook could not be reconciled with this edit. Reload before continuing.");
+        }
+        order = Number.isInteger(latestData.order) ? latestData.order : order;
+        merged = mergeProjectNotebook(base, snapshot, latestData.payload || {});
+      }
+      transaction.set(reference, {
+        resourceType: "notes", title: merged.title, order, payload: merged,
+        updatedAt: serverTimestamp(), schemaVersion: 1
+      });
+      return merged;
+    });
+  });
   notebookWritePromises.set(notebookId, write);
-  try { await write; }
-  finally { if (notebookWritePromises.get(notebookId) === write) notebookWritePromises.delete(notebookId); }
+  try {
+    const saved = await write;
+    if (sharedProjectId) {
+      notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(saved, notebookId));
+      notebookCache.set(notebookId, saved);
+    }
+    saveLocalProjectNotebook(saved, ownerUid);
+  } finally {
+    if (notebookWritePromises.get(notebookId) === write) notebookWritePromises.delete(notebookId);
+  }
 }
 function notebookResource(project, notebookId) {
   return (project?.resources || []).find(resource =>
@@ -513,6 +564,7 @@ function resetNotebookContext(owner) {
   clearNotebookSubscriptions();
   notebookCache.clear();
   notebookLoadPromises.clear();
+  notebookBaseSnapshots.clear();
   notebookCacheOwner = owner;
   selectedNote = null;
 }
@@ -1373,6 +1425,7 @@ async function createPersonalChecklist(name, requestedProjectId = activeProjectI
     await setDoc(sharedProjectResourceRef(db, targetProject.sharedProjectId, sharedResourceId), {
       resourceType: "checklist",
       title: record.name,
+      order: (targetProject.resources || []).length,
       payload: { items: record.items, name: record.name, type: record.type },
       updatedAt: serverTimestamp(), schemaVersion: 1
     });
@@ -1488,7 +1541,8 @@ async function shareProject(projectId) {
       resources: (remote.resources || []).map(resource => ({
         id: `${resource.resourceType}:project:${resource.id}`, type: resource.resourceType,
         sourceId: resource.id, sourceKind: "project",
-        title: String(resource.title || resource.payload?.name || resource.id).slice(0, 120), createdAt: Date.now()
+        title: String(resource.title || resource.payload?.name || resource.id).slice(0, 120),
+        order: Number.isInteger(resource.order) ? resource.order : 0, createdAt: Date.now()
       }))
     };
     sourceProject.collapsed = true;
@@ -1811,6 +1865,7 @@ async function createNotebookForProject(projectId) {
 
   const notebook = createProjectNotebook(title);
   notebookCache.set(notebook.id, notebook);
+  if (project.sharedProjectId) notebookBaseSnapshots.set(notebook.id, null);
   saveLocalProjectNotebook(notebook, cloudUser?.uid || null);
   addProjectResource(projectStore, projectId, createProjectResource({
     type: PROJECT_RESOURCE_TYPES.NOTES,
@@ -1926,6 +1981,7 @@ async function deleteProjectNotebook(projectId, notebookId) {
   if (pendingWrite) await pendingWrite.catch(() => {});
   notebookWritePromises.delete(notebookId);
   notebookCache.delete(notebookId);
+  notebookBaseSnapshots.delete(notebookId);
   removeLocalProjectNotebook(notebookId);
   removeProjectResource(projectStore, {
     type: PROJECT_RESOURCE_TYPES.NOTES,
@@ -2404,6 +2460,7 @@ function queueCloudSave() {
             transaction.set(cloudDocument(), {
               resourceType: "checklist",
               title: String(latest.data().title || payload.name || "Checklist").slice(0, 120),
+              order: Number.isInteger(latest.data().order) ? latest.data().order : 0,
               payload: { ...payload, items: merged },
               updatedAt: serverTimestamp(), schemaVersion: 1
             });
