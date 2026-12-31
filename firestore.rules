@@ -19,18 +19,30 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
     }
     // Shared projects are the access boundary for all resources beneath them.
-    function isActiveSharedProject(projectId) {
-      return isHouseholdMember(projectId)
+    function isActiveProjectRecord(projectId) {
+      return signedIn()
+        && accountActive(request.auth.uid)
+        && exists(/databases/$(database)/documents/households/$(projectId))
         && exists(/databases/$(database)/documents/households/$(projectId)/project/current)
-        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.deleted != true;
+        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.deleted != true
+        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.ownerUid is string
+        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.ownerUid
+          == get(/databases/$(database)/documents/households/$(projectId)).data.ownerUid;
     }
 
-    function isSharedProjectOwner(projectId) {
+    function isActiveSharedProject(projectId) {
+      return isHouseholdMember(projectId) && isActiveProjectRecord(projectId);
+    }
+
+    // Permanent resource deletion is available only to the owner after the
+    // project has been tombstoned and normal member access has been revoked.
+    function isClosedSharedProjectOwner(projectId) {
       return signedIn()
         && accountActive(request.auth.uid)
         && exists(/databases/$(database)/documents/households/$(projectId)/members/$(request.auth.uid))
         && exists(/databases/$(database)/documents/households/$(projectId)/project/current)
-        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.ownerUid == request.auth.uid;
+        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.ownerUid == request.auth.uid
+        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.deleted == true;
     }
 
     match /users/{userId}/account/{documentId} {
@@ -165,8 +177,20 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken))
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
               && (
-                !('deleted' in get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data)
-                || get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
+                (
+                  'workspaceType' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data
+                  && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceType == 'project'
+                  && isActiveProjectRecord(householdId)
+                )
+                || (
+                  (!('workspaceType' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
+                    || get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceType != 'project')
+                  && get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.type != 'project-container'
+                  && (
+                    !('deleted' in get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data)
+                    || get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
+                  )
+                )
               )
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.expiresAt > request.time
               && !('usedBy' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
@@ -300,7 +324,7 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if isSharedProjectOwner(householdId);
+        allow delete: if isClosedSharedProjectOwner(householdId);
       }
 
       match /checklist/{documentId} {
@@ -359,11 +383,22 @@ service cloud.firestore {
         && request.resource.data.workspaceName is string
         && request.resource.data.workspaceName.size() <= 60
         && (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType in ['project', 'checklist'])
-        && isHouseholdMember(request.resource.data.workspaceId)
         && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)).data.memberCount < 10
         && (
-          !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
-          || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
+          (
+            'workspaceType' in request.resource.data
+            && request.resource.data.workspaceType == 'project'
+            && isActiveSharedProject(request.resource.data.workspaceId)
+          )
+          || (
+            (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType != 'project')
+            && isHouseholdMember(request.resource.data.workspaceId)
+            && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.type != 'project-container'
+            && (
+              !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
+              || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
+            )
+          )
         )
         && request.resource.data.createdAt is timestamp
         && request.resource.data.createdAt == request.time
