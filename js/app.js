@@ -2119,8 +2119,13 @@ async function permanentlyDeleteChecklist(kind, id) {
       if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
       const nextChecklist = project.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST);
       activeSharedProjectChecklistId = nextChecklist?.sourceId || null;
-      if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
-      else localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+      if (activeSharedProjectChecklistId) {
+        localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+      } else {
+        activeSharedProjectId = null;
+        localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+        localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      }
       cloudReady = false;
       await connectCloud(cloudUser);
     } else {
@@ -2363,6 +2368,13 @@ async function connectCloud(user) {
   );
 
   try {
+    // A project can remain shared after its last checklist is removed. In
+    // that case the main checklist editor must reconnect to the personal tab.
+    if (activeSharedProjectId && !activeSharedProjectChecklistId) {
+      activeSharedProjectId = null;
+      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    }
     if (activeSharedProjectId) {
       const [membership, projectSnapshot] = await Promise.all([
         getDoc(memberRef(db, activeSharedProjectId, user.uid)),
@@ -2431,8 +2443,16 @@ async function connectCloud(user) {
           notify("This checklist was removed from the shared project.");
           const project = projectStore.projects.find(entry => entry.sharedProjectId === activeSharedProjectId);
           const nextChecklist = project?.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId !== activeSharedProjectChecklistId);
-          if (nextChecklist) void switchChecklist("project", nextChecklist.sourceId, activeSharedProjectId);
-          else { activeSharedProjectChecklistId = null; localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId"); cloudReady = false; }
+          if (nextChecklist) {
+            void switchChecklist("project", nextChecklist.sourceId, activeSharedProjectId);
+          } else {
+            activeSharedProjectChecklistId = null;
+            activeSharedProjectId = null;
+            localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+            localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+            cloudReady = false;
+            void connectCloud(cloudUser);
+          }
           return;
         }
         if (!snapshot.exists()) return;
