@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   setDoc,
+  runTransaction,
   onSnapshot,
   onAuthStateChanged,
   serverTimestamp
@@ -14,6 +15,7 @@ import { sharedProjectResourceRef } from "./workspaces.js";
 
 import {
   normalizeProjectNotebook,
+  mergeProjectNotebook,
   loadLocalProjectNotebook,
   saveLocalProjectNotebook
 } from "./notes.js";
@@ -34,6 +36,7 @@ let saveQueue = Promise.resolve();
 let loaded = false;
 let sharedProjectId = null;
 let sharedNotebookDeleted = false;
+let baseNotebook = null;
 
 function setStatus(message, isError = false) {
   $("noteSaveState").textContent = message;
@@ -83,6 +86,7 @@ async function loadNotebook(user) {
           throw new Error("This notebook is no longer available in the shared project.");
         }
         notebook = normalizeProjectNotebook(snapshot.data().payload || {}, notebookId);
+        baseNotebook = normalizeProjectNotebook(notebook, notebookId);
       } else if (snapshot.exists()) {
         notebook = normalizeProjectNotebook(snapshot.data(), notebookId);
       } else {
@@ -118,6 +122,7 @@ async function loadNotebook(user) {
         const contentFocused = document.activeElement === $("notePageContent");
         if (titleFocused || contentFocused) return;
         notebook = incoming;
+        if (sharedProjectId) baseNotebook = normalizeProjectNotebook(incoming, notebookId);
         renderNotebook();
       }, error => {
         if (sharedProjectId && error?.code === "permission-denied") {
@@ -165,13 +170,38 @@ async function saveNotebook() {
   const reference = sharedProjectId
     ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
     : notebookRef(ownerUid);
-  const payload = sharedProjectId
-    ? { resourceType: "notes", title: snapshot.title, payload: snapshot, updatedAt: serverTimestamp(), schemaVersion: 1 }
-    : { ...snapshot, updatedAt: serverTimestamp() };
-  const write = saveQueue.catch(() => {}).then(() => setDoc(reference, payload));
+  const write = saveQueue.catch(() => {}).then(async () => {
+    if (!sharedProjectId) {
+      await setDoc(reference, { ...snapshot, updatedAt: serverTimestamp() });
+      return snapshot;
+    }
+    if (!baseNotebook) {
+      throw new Error("The original shared notebook version is unavailable. Copy your unsaved text before reloading.");
+    }
+    return runTransaction(db, async transaction => {
+      const latest = await transaction.get(reference);
+      if (!latest.exists() || latest.data()?.deleted === true || latest.data()?.resourceType !== "notes") {
+        throw new Error("This shared notebook is no longer available. Your local edits were not uploaded.");
+      }
+      const latestData = latest.data();
+      const merged = mergeProjectNotebook(baseNotebook, snapshot, latestData.payload || {});
+      transaction.set(reference, {
+        resourceType: "notes",
+        title: merged.title,
+        order: Number.isInteger(latestData.order) ? latestData.order : 0,
+        payload: merged,
+        updatedAt: serverTimestamp(),
+        schemaVersion: 1
+      });
+      return merged;
+    });
+  });
   saveQueue = write;
   try {
-    await write;
+    const saved = await write;
+    notebook = saved;
+    if (sharedProjectId) baseNotebook = normalizeProjectNotebook(saved, notebookId);
+    saveLocalProjectNotebook(saved, ownerUid);
     setStatus(sharedProjectId ? "Saved to shared project" : "Saved to your account");
   } finally {
     pendingSaves = Math.max(0, pendingSaves - 1);
