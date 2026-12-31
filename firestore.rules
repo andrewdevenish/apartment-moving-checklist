@@ -388,15 +388,16 @@ service cloud.firestore {
         && request.resource.data.workspaceId is string
         && request.resource.data.workspaceName is string
         && request.resource.data.workspaceName.size() <= 60
-        && request.resource.data.workspaceType in ['project', 'checklist']
+        && (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType in ['project', 'checklist'])
         && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)).data.memberCount < 10
         && (
           (
-            request.resource.data.workspaceType == 'project'
+            'workspaceType' in request.resource.data
+            && request.resource.data.workspaceType == 'project'
             && isActiveSharedProject(request.resource.data.workspaceId)
           )
           || (
-            request.resource.data.workspaceType == 'checklist'
+            (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType == 'checklist')
             && isHouseholdMember(request.resource.data.workspaceId)
             && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.type != 'project-container'
             && !exists(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/project/current)
