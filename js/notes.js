@@ -71,15 +71,22 @@ function readLocalNotebookMap() {
   }
 }
 
-export function loadLocalProjectNotebook(notebookId) {
+export function loadLocalProjectNotebook(notebookId, expectedOwnerUid = undefined) {
   const saved = readLocalNotebookMap()[notebookId];
-  return saved ? normalizeProjectNotebook(saved, notebookId) : null;
+  if (!saved) return null;
+
+  // A browser cache created by one signed-in account must never be imported
+  // into a different account merely because a document is missing remotely.
+  if (expectedOwnerUid && saved.localOwnerUid && saved.localOwnerUid !== expectedOwnerUid) {
+    return null;
+  }
+  return normalizeProjectNotebook(saved, notebookId);
 }
 
-export function saveLocalProjectNotebook(notebook) {
+export function saveLocalProjectNotebook(notebook, ownerUid = null) {
   const safeNotebook = normalizeProjectNotebook(notebook, notebook?.id);
   const allNotebooks = readLocalNotebookMap();
-  allNotebooks[safeNotebook.id] = safeNotebook;
+  allNotebooks[safeNotebook.id] = { ...safeNotebook, localOwnerUid: ownerUid || null };
   localStorage.setItem(PROJECT_NOTES_STORAGE_KEY, JSON.stringify(allNotebooks));
   return safeNotebook;
 }
