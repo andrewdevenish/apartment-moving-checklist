@@ -71,12 +71,14 @@
       </p>
 
       <p><strong>Browser storage and preferences.</strong> When you use the Service, your browser
-        stores signed-out checklist content and certain app preferences, such as the active
-        checklist, selected workspace, project navigation, and display/grouping choices. This uses
-        browser storage (including localStorage), not a separate account database. When you sign in, this
-        browser normally remains signed in until you sign out. Anyone who can use your
-        unlocked browser profile may be able to see locally stored checklist information or
-        use an active signed-in session. Sign out on devices you share with other people.
+        stores signed-out checklist content, notebook working copies, and certain app preferences,
+        such as the active checklist, selected workspace, project navigation, and display/grouping
+        choices. This uses browser storage (including localStorage), not a separate account database.
+        Notebook working copies may remain in the browser after you sign out. When you sign in, this
+        browser normally remains signed in until you sign out. Anyone who can use your unlocked
+        browser profile may be able to see locally stored checklist or notebook information or use
+        an active signed-in session. Sign out on devices you share with other people, and clear that
+        browser's site data when you no longer want local copies retained.
       </p>
 
       <p><strong>Project organization and notebooks.</strong> Projects store project names and
@@ -96,16 +98,19 @@
       </p>
 
       <h2>3. Where information is stored</h2>
-      <p><strong>When you are signed out:</strong> checklist content is stored in the local
-        storage of the browser you are using. It does not automatically sync to another device.
-        Clearing that browser’s site data, using a different browser profile, or losing access to
-        the device may make the local checklist unavailable. Export a backup if you need a separate copy.
+      <p><strong>When you are signed out:</strong> checklist and notebook content is stored in
+        the local storage of the browser you are using. It does not automatically sync to another
+        device. Clearing that browser’s site data, using a different browser profile, or losing
+        access to the device may make the local content unavailable. Export a checklist backup if
+        you need a separate checklist copy.
       </p>
 
       <p><strong>When you are signed in:</strong> personal checklist documents, project metadata,
         and project notebook documents are stored in Cloud Firestore under your account. The
         application’s Firestore rules are intended to restrict these personal records to the
-        signed-in owner. Notebook records are stored separately from checklist records and are not
+        signed-in owner. A working copy of notebook content is also cached in the current browser
+        for editing and pop-out windows; it may remain there after sign-out until browser site data
+        is cleared. Notebook records are stored separately from checklist records and are not
         shared with household members. Shared checklist documents are stored separately and are
         available to signed-in members of that household. Each member of a shared checklist may be
         able to see and change its contents, including checklist notes and estimated costs.
