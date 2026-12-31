@@ -242,6 +242,15 @@ function clearNotebookSubscriptions() {
   notebookSubscriptions.clear();
 }
 
+function unsubscribeSharedProject(projectId) {
+  for (const suffix of ["metadata", "resources"]) {
+    const key = `${projectId}:${suffix}`;
+    const unsubscribe = sharedProjectSubscriptions.get(key);
+    if (unsubscribe) unsubscribe();
+    sharedProjectSubscriptions.delete(key);
+  }
+}
+
 function clearSharedProjectSubscriptions() {
   for (const unsubscribe of sharedProjectSubscriptions.values()) unsubscribe();
   sharedProjectSubscriptions.clear();
@@ -1446,7 +1455,7 @@ async function removeSharedProjectFromAccount(projectId) {
       transaction.delete(membershipReference);
     });
   } catch (error) { notify("Project access was removed, but membership cleanup could not finish: " + error.message); }
-  clearSharedProjectSubscriptions();
+  unsubscribeSharedProject(projectId);
   projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
   workspaceEntries = workspaceEntries.filter(entry => entry.id !== projectId);
   await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
@@ -1526,72 +1535,123 @@ async function createChecklistForProject(projectId) {
   }
 }
 
-/** Rename a project without affecting any checklist content. */
+/** Rename a private project locally or a shared project at its member-protected root. */
 async function renameProject(projectId) {
   const project = projectStore.projects.find(entry => entry.id === projectId);
   if (!project) return;
-
+  if (project.sharedProjectId && project.ownerUid !== cloudUser?.uid) {
+    return notify("Only the project owner can rename a shared project.");
+  }
   const enteredName = prompt("Rename project:", project.name);
   if (enteredName === null) return;
   const name = enteredName.trim().slice(0, 60);
   if (!name) return notify("Enter a project name.");
-
-  project.name = name;
-  project.updatedAt = Date.now();
-  await saveProjectIndex();
+  if (project.sharedProjectId) {
+    const reference = sharedProjectRef(db, project.sharedProjectId);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists() || snapshot.data()?.deleted === true) return notify("This shared project is no longer available.");
+    await setDoc(reference, { ...snapshot.data(), name, updatedAt: serverTimestamp() });
+    workspaceEntries = workspaceEntries.map(entry => entry.id === project.sharedProjectId ? { ...entry, name } : entry);
+    await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
+  } else {
+    project.name = name;
+    project.updatedAt = Date.now();
+    await saveProjectIndex();
+  }
   renderWorkspaceTabs();
   notify("Project renamed.");
 }
 
-/**
- * Delete only the project container. Its checklists and other resources are
- * moved to another project, so this action never deletes feature content.
- */
+/** Delete a private project locally, leave a shared project, or delete it as its owner. */
 async function deleteProject(projectId) {
   const project = projectStore.projects.find(entry => entry.id === projectId);
   if (!project) return;
 
-  if (!confirm(`Delete the project "${project.name}"? Its checklists and notebooks will be moved to another project, not deleted.`)) {
+  if (project.sharedProjectId) {
+    const sharedId = project.sharedProjectId;
+    const isOwner = project.ownerUid === cloudUser?.uid;
+    if (!isOwner) {
+      if (!confirm(`Leave "${project.name}"? You will lose access to its checklists, notebooks, and all other project resources. Other members will keep the project.`)) return;
+      try {
+        const membershipReference = memberRef(db, sharedId, cloudUser.uid);
+        await runTransaction(db, async transaction => {
+          const householdReference = doc(db, "households", sharedId);
+          const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
+          if (!membership.exists()) return;
+          if (membership.data().role !== "member") throw new Error("Only project members can leave this way.");
+          if (household.exists() && Number.isInteger(household.data().memberCount)) {
+            transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+          }
+          transaction.delete(membershipReference);
+        });
+        await removeSharedProjectFromAccount(sharedId);
+        notify(`You left "${project.name}".`);
+      } catch (error) { notify("Could not leave the shared project: " + error.message); }
+      return;
+    }
+
+    if (!confirm(`Permanently delete "${project.name}" for everyone? All project checklists, notebook pages, and other resources will be deleted for every member. This cannot be undone.`)) return;
+    try {
+      await waitForCloudSave();
+      await flushPendingNotebookSaves();
+      const resourceSnapshot = await getDocs(sharedProjectResourcesRef(db, sharedId));
+      for (let offset = 0; offset < resourceSnapshot.docs.length; offset += 400) {
+        const batch = writeBatch(db);
+        for (const resource of resourceSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+        await batch.commit();
+      }
+      const projectReference = sharedProjectRef(db, sharedId);
+      const householdReference = doc(db, "households", sharedId);
+      const membershipReference = memberRef(db, sharedId, cloudUser.uid);
+      const compatibilityChecklistReference = checklistRef(db, sharedId);
+      await runTransaction(db, async transaction => {
+        const [projectSnapshot, household, membership, oldChecklist] = await Promise.all([
+          transaction.get(projectReference), transaction.get(householdReference),
+          transaction.get(membershipReference), transaction.get(compatibilityChecklistReference)
+        ]);
+        if (!projectSnapshot.exists() || projectSnapshot.data()?.deleted === true) return;
+        if (!household.exists() || household.data().ownerUid !== cloudUser.uid || !membership.exists() || membership.data().role !== "owner") {
+          throw new Error("Project ownership could not be verified. Nothing else was deleted.");
+        }
+        transaction.update(projectReference, { deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        transaction.set(compatibilityChecklistReference, {
+          items: [], name: "Deleted shared checklist", deleted: true, deletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(), schemaVersion: 1
+        });
+        transaction.update(householdReference, {
+          ownerUid: null, name: "Deleted shared checklist",
+          memberCount: Math.max(0, (Number.isInteger(household.data().memberCount) ? household.data().memberCount : 1) - 1)
+        });
+        transaction.delete(membershipReference);
+      });
+      await removeSharedProjectFromAccount(sharedId);
+      notify(`"${project.name}" was deleted for all project members.`);
+    } catch (error) { notify("Could not delete the shared project: " + error.message); }
     return;
   }
 
+  if (!confirm(`Delete the project "${project.name}"? Its checklists and notebooks will be moved to another project, not deleted.`)) return;
   const wasActiveProject = activeProjectId === projectId;
   let remaining = projectStore.projects.filter(entry => entry.id !== projectId);
-  if (!remaining.length) {
-    remaining = [createProjectRecord(DEFAULT_PROJECT_NAME)];
-  }
-
+  if (!remaining.length) remaining = [createProjectRecord(DEFAULT_PROJECT_NAME)];
   const notebooksToMove = (project.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length;
   const destination = remaining.find(candidate =>
-    (candidate.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length +
-      notebooksToMove <= MAX_NOTEBOOKS_PER_PROJECT
+    (candidate.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length + notebooksToMove <= MAX_NOTEBOOKS_PER_PROJECT
   );
-  if (!destination) {
-    return notify("There is not enough notebook space in another project. Move or delete some notebooks first.");
-  }
-  if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) {
-    destination.collapsed = false;
-  }
+  if (!destination) return notify("There is not enough notebook space in another project. Move or delete some notebooks first.");
+  if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) destination.collapsed = false;
   if (selectedNote?.projectId === projectId) selectedNote.projectId = destination.id;
   for (const resource of project.resources || []) {
-    const alreadyThere = destination.resources.some(entry =>
-      entry.type === resource.type &&
-      entry.sourceId === resource.sourceId &&
-      entry.sourceKind === resource.sourceKind
-    );
+    const alreadyThere = destination.resources.some(entry => entry.type === resource.type && entry.sourceId === resource.sourceId && entry.sourceKind === resource.sourceKind);
     if (!alreadyThere) destination.resources.push({ ...resource });
   }
-
   projectStore.projects = remaining;
-  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) {
-    activeProjectId = destination.id;
-  }
+  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) activeProjectId = destination.id;
   projectStore.activeProjectId = activeProjectId;
   await saveProjectIndex();
   renderWorkspaceTabs();
   notify(`"${project.name}" deleted. Its contents remain in "${destination.name}".`);
 }
-
 
 
 /** Select a notebook and show its first page in the project sidebar. */
