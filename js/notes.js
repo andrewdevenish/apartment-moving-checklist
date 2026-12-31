@@ -135,6 +135,9 @@ export function mergeProjectNotebook(baseSaved, localSaved, remoteSaved) {
   if (!mergedPages.length) {
     throw new Error("A notebook must contain at least one page.");
   }
+  if (mergedPages.length > MAX_PAGES_PER_NOTEBOOK) {
+    throw new Error(`This edit would exceed the ${MAX_PAGES_PER_NOTEBOOK}-page notebook limit. Reload before adding another page.`);
+  }
 
   return normalizeProjectNotebook({
     ...remote,
