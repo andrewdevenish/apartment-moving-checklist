@@ -1862,7 +1862,11 @@ async function deleteProjectNotebook(projectId, notebookId) {
     sourceKind: project.sharedProjectId ? "project" : "personal"
   });
   if (cloudUser && project.sharedProjectId) {
-    await deleteDoc(sharedProjectResourceRef(db, project.sharedProjectId, notebookId));
+    const reference = sharedProjectResourceRef(db, project.sharedProjectId, notebookId);
+    const snapshot = await getDoc(reference);
+    if (snapshot.exists() && snapshot.data()?.deleted !== true) {
+      await setDoc(reference, { ...snapshot.data(), deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    }
   } else if (cloudUser) {
     await deleteDoc(projectNotebookRef(cloudUser.uid, notebookId));
   }
@@ -1925,7 +1929,12 @@ async function permanentlyDeleteChecklist(kind, id) {
     if (!project || !cloudUser) return;
     if (!confirm(`Delete "${entry.name}" from "${project.name}" for every project member? This cannot be undone.`)) return;
     await waitForCloudSave();
-    await deleteDoc(sharedProjectResourceRef(db, project.sharedProjectId, id));
+    const checklistReference = sharedProjectResourceRef(db, project.sharedProjectId, id);
+    const checklistSnapshot = await getDoc(checklistReference);
+    if (!checklistSnapshot.exists() || checklistSnapshot.data()?.deleted === true) {
+      return notify("This checklist has already been removed from the shared project.");
+    }
+    await setDoc(checklistReference, { ...checklistSnapshot.data(), deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
     project.resources = project.resources.filter(resource => !(resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId === id));
     closedTabIds.delete(checklistTabKey("project", id));
     await saveClosedTabIds(cloudUser);
@@ -1979,7 +1988,7 @@ async function permanentlyDeleteChecklist(kind, id) {
   if (!confirmed) return;
 
   const wasActive = cloudUser
-    ? !activeWorkspaceId && activePersonalChecklistId === id
+    ? !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === id
     : activeLocalChecklistId === id;
 
   if (cloudUser) {
@@ -2203,7 +2212,7 @@ async function connectCloud(user) {
       await removeSharedChecklistFromAccount(deletedId);
       return;
     }
-    if (projectChecklist && (!firstSnapshot.exists() || firstSnapshot.data()?.resourceType !== "checklist")) {
+    if (projectChecklist && (!firstSnapshot.exists() || firstSnapshot.data()?.deleted === true || firstSnapshot.data()?.resourceType !== "checklist")) {
       throw new Error("This checklist resource is no longer available in the shared project.");
     }
 
@@ -2242,7 +2251,7 @@ async function connectCloud(user) {
           void removeSharedChecklistFromAccount(activeWorkspaceId);
           return;
         }
-        if (activeSharedProjectId && !snapshot.exists()) {
+        if (activeSharedProjectId && (!snapshot.exists() || snapshot.data()?.deleted === true)) {
           notify("This checklist was removed from the shared project.");
           const project = projectStore.projects.find(entry => entry.sharedProjectId === activeSharedProjectId);
           const nextChecklist = project?.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId !== activeSharedProjectChecklistId);
@@ -2304,12 +2313,12 @@ function queueCloudSave() {
     try {
       cloudWriteInFlight = true;
 
-      if (activeWorkspaceId || activeSharedProjectId) {
+      if (activeWorkspaceId || (activeSharedProjectId && activeSharedProjectChecklistId)) {
         // Merge simultaneous edits before writing either legacy shared checklist
         // records or a checklist resource contained in a shared project.
         const mergedItems = await runTransaction(db, async transaction => {
           const latest = await transaction.get(cloudDocument());
-          if (activeSharedProjectId && (!latest.exists() || latest.data()?.resourceType !== "checklist")) {
+              if (activeSharedProjectId && (!latest.exists() || latest.data()?.deleted === true || latest.data()?.resourceType !== "checklist")) {
             throw new Error("This checklist is no longer available in the shared project.");
           }
           if (!activeSharedProjectId && latest.exists() && latest.data().deleted === true) {
@@ -3193,8 +3202,8 @@ $("toggleProjectSidebar").onclick = () => {
 $("projectSidebarBackdrop").onclick = closeProjectSidebarOnMobile;
 
 $("deleteChecklistBtn").onclick = async () => {
-  const kind = activeWorkspaceId ? "shared" : "personal";
-  const id = activeWorkspaceId || activePersonalChecklistId || activeLocalChecklistId;
+  const kind = activeSharedProjectId && activeSharedProjectChecklistId ? "project" : activeWorkspaceId ? "shared" : "personal";
+  const id = activeSharedProjectChecklistId || activeWorkspaceId || activePersonalChecklistId || activeLocalChecklistId;
   if (!id) return;
 
   try {
