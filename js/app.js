@@ -22,6 +22,7 @@ import {
   deleteDoc,
   onSnapshot,
   runTransaction,
+  writeBatch,
   serverTimestamp,
   onAuthStateChanged,
   signInWithEmailAndPassword,
