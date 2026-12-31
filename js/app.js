@@ -328,14 +328,16 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
       if (snapshot.exists()) saved = snapshot.data();
       else remoteMissing = true;
     }
-    // A missing shared resource must not be recreated from a private browser cache.
+    // Never turn a missing or deleted shared notebook into a blank local notebook.
+    if (cloudUser && sharedProjectId && remoteMissing) {
+      throw new Error("This shared notebook is no longer available in the project.");
+    }
     if (!saved && !sharedProjectId) saved = loadLocalProjectNotebook(notebookId, cloudUser?.uid);
     const notebook = normalizeProjectNotebook(saved || { id: notebookId, title: fallbackTitle }, notebookId);
     notebookCache.set(notebookId, notebook);
     saveLocalProjectNotebook(notebook, cloudUser?.uid || null);
 
     if (cloudUser && sharedProjectId) {
-      if (remoteMissing) throw new Error("This shared notebook is no longer available in the project.");
       if (!notebookSubscriptions.has(notebookId)) {
         const unsubscribe = onSnapshot(sharedProjectResourceRef(db, sharedProjectId, notebookId), snapshot => {
           if (!snapshot.exists() || cloudUser?.uid !== owner) return;
@@ -741,6 +743,10 @@ async function loadWorkspaceEntries(user) {
     activeSharedProjectChecklistId = null;
     localStorage.removeItem("apartmentMovingActiveSharedProjectId");
     localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    if (!projectStore.projects.some(project => project.id === activeProjectId)) {
+      activeProjectId = projectStore.projects.find(project => !project.sharedProjectId)?.id || projectStore.projects[0]?.id || null;
+      projectStore.activeProjectId = activeProjectId;
+    }
   }
 
   // Keep project lists and resource names synchronized across project members.
@@ -1536,7 +1542,7 @@ async function moveChecklistToProject(kind, id) {
     title: entry.name
   });
   const currentProject = findProjectForResource(projectStore, resource);
-  const destinations = projectStore.projects.filter(project => project.id !== currentProject?.id);
+  const destinations = projectStore.projects.filter(project => project.id !== currentProject?.id && !project.sharedProjectId);
   if (!destinations.length) {
     return notify("Create another project before moving this checklist.");
   }
@@ -1681,14 +1687,19 @@ async function deleteProject(projectId) {
 
   if (!confirm(`Delete the project "${project.name}"? Its checklists and notebooks will be moved to another project, not deleted.`)) return;
   const wasActiveProject = activeProjectId === projectId;
-  let remaining = projectStore.projects.filter(entry => entry.id !== projectId);
-  if (!remaining.length) remaining = [createProjectRecord(DEFAULT_PROJECT_NAME)];
+  const remaining = projectStore.projects.filter(entry => entry.id !== projectId);
+  let privateDestinations = remaining.filter(entry => !entry.sharedProjectId);
+  if (!privateDestinations.length) {
+    const freshPrivateProject = createProjectRecord(DEFAULT_PROJECT_NAME);
+    remaining.push(freshPrivateProject);
+    privateDestinations = [freshPrivateProject];
+  }
   const notebooksToMove = (project.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length;
-  const destination = remaining.find(candidate =>
+  const destination = privateDestinations.find(candidate =>
     (candidate.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length + notebooksToMove <= MAX_NOTEBOOKS_PER_PROJECT
   );
-  if (!destination) return notify("There is not enough notebook space in another project. Move or delete some notebooks first.");
-  if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) destination.collapsed = false;
+  if (!destination) return notify("There is not enough notebook space in another private project. Move or delete some notebooks first.");
+  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) destination.collapsed = false;
   if (selectedNote?.projectId === projectId) selectedNote.projectId = destination.id;
   for (const resource of project.resources || []) {
     const alreadyThere = destination.resources.some(entry => entry.type === resource.type && entry.sourceId === resource.sourceId && entry.sourceKind === resource.sourceKind);
@@ -1829,7 +1840,7 @@ async function moveProjectNotebook(projectId, notebookId) {
   if (!source || !resource) return;
   if (source.sharedProjectId) return notify("A notebook must stay inside its shared project.");
   const destinations = projectStore.projects.filter(project =>
-    project.id !== projectId &&
+    !project.sharedProjectId && project.id !== projectId &&
     (project.resources || []).filter(entry => entry.type === PROJECT_RESOURCE_TYPES.NOTES).length < MAX_NOTEBOOKS_PER_PROJECT
   );
   if (!destinations.length) return notify("There is no other project with room for another notebook.");
