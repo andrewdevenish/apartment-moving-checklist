@@ -104,7 +104,9 @@ explicitly introduced. Never copy item content into the public repository.
 ## Projects and tool resources
 - `js/projects.js` defines project containers and generic typed resource references.
 - Project indexes are stored separately at `users/{userId}/workspaces/projects` for signed-in users and in `apartmentMovingProjects.v1` for browser-only use.
-- A project resource is a pointer (`type`, `sourceId`, `sourceKind`, and display title), not a copy of the feature's content. Keep future notes, task boards, calendars, budgets, and files in their own feature-specific data records.
+- A project resource is a pointer (`type`, `sourceId`, `sourceKind`, and display title), not a copy of the feature's content. Checklists point to their existing records. Notes point to independent notebook records stored at `users/{userId}/workspaces/notes-{notebookId}` for signed-in users or in `apartmentMovingNotes.v1` for browser-only use.
+- Each project supports up to three notebook references. Each notebook supports up to ten pages. Notebook text must remain separate from checklist documents and project metadata. The generic per-user workspace Firestore rule already covers notebook documents; review this path if the rules are later narrowed.
+- Notebook page content is private to the account that owns the project index. A notebook in a project that references a shared checklist is not itself shared with household members.
 - Existing checklist document paths and contents must remain unchanged. The initial project setup links existing checklists into a default project as a metadata-only migration.
 - Project organization is private to each account, including the way that account groups shared checklist references. Shared checklist contents and membership continue to follow the existing household model.
 - Deleting a project container must never delete its referenced checklist content. Move its resources to another project first.
