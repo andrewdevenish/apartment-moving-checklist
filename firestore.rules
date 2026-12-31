@@ -18,16 +18,11 @@ service cloud.firestore {
         && accountActive(request.auth.uid)
         && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
     }
-
+    // Shared projects are the authorization boundary for every feature resource.
     function isActiveSharedProject(projectId) {
       return isHouseholdMember(projectId)
         && exists(/databases/$(database)/documents/households/$(projectId)/project/current)
         && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.deleted != true;
-    }
-
-    function isSharedProjectOwner(projectId) {
-      return isActiveSharedProject(projectId)
-        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.ownerUid == request.auth.uid;
     }
 
     match /users/{userId}/account/{documentId} {
@@ -205,7 +200,8 @@ service cloud.firestore {
           );
       }
 
-      // A project is the shared container; membership covers every typed resource below it.
+      // Project metadata is owner-managed; resource records are collaboratively
+      // readable/writable by every active project member.
       match /project/{documentId} {
         allow read: if documentId == 'current' && isActiveSharedProject(householdId);
 
