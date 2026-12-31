@@ -21,19 +21,19 @@
 
     <main class="privacy-card">
       <h1>Privacy Policy</h1>
-      <p class="privacy-meta">Effective date: December 29, 2026</p>
+      <p class="privacy-meta">Effective date: December 31, 2026</p>
       <p>
         This policy explains how Apartment Moving Checklist (“the Service”) handles
         information when you visit or use the website at
         <a href="https://andrewdevenish.github.io/apartment-moving-checklist/">andrewdevenish.github.io/apartment-moving-checklist</a>.
-        It applies to the website, browser-based checklist, accounts, and optional shared checklists.
+        It applies to the website, browser-based checklist, accounts, private projects, shared projects, and older shared checklists that remain supported.
       </p>
 
       <div class="privacy-summary">
         <strong>At a glance</strong>
         <ul>
           <li>When you are signed out, your checklist is saved in your browser on that device.</li>
-          <li>When you sign in, your personal checklist is saved in Google Firebase. Shared checklist content is available to the people in that household.</li>
+          <li>When you sign in, your personal checklists and private projects are saved in Google Firebase. Every checklist, notebook, and other resource inside a shared project is available to that project’s members.</li>
           <li>The Service does not currently use advertising trackers, sell personal information, or run its own analytics.</li>
           <li>The site operator has administrator-level access to the Firebase project and may technically be able to access cloud-stored checklist information. The operator does not routinely inspect individual users’ lists.</li>
         </ul>
@@ -60,15 +60,7 @@
         Firebase Authentication; the site operator does not receive or store your plaintext password.
       </p>
 
-      <p><strong>Shared checklist and invitation information.</strong> When you create or join a
-        shared checklist, the Service stores information needed to operate that household, such as
-        its name, member account identifiers, membership roles, and checklist contents. Invitation
-        records include a secret token, the creating account, the household identifier, and
-        creation, expiry, and redemption information. Invitations are designed to be single-use
-        and valid for seven days. Expired invitation records may remain in the database until
-        removed as part of maintenance. Treat an invitation link as private and share it only
-        with the person you intend to invite.
-      </p>
+      <p><strong>Project sharing and invitations.</strong> When you share a project, the Service creates a separate shared copy of that project. The copy contains the project name and its supported resource content, including checklist items, statuses, quantities, costs, notes, notebook page titles, and notebook text. Members of that shared project can view and edit its contents. The original project and source records remain in their existing locations. Project invitations include a secret token, the creating account, project identifier, and creation, expiry, and redemption information. Invitations are single-use and valid for seven days. A shared project supports up to ten members, including its owner. Treat invitation links as private and send them only to intended members. Older shared checklists remain supported separately for existing users.</p>
 
       <p><strong>Browser storage and preferences.</strong> When you use the Service, your browser
         stores signed-out checklist content, notebook working copies, and certain app preferences,
@@ -81,15 +73,7 @@
         browser's site data when you no longer want local copies retained.
       </p>
 
-      <p><strong>Project organization and notebooks.</strong> Projects store project names and
-        references to the tools that appear inside each project. Project notebooks contain up to
-        three notebooks per project and up to ten pages per notebook. Notebook page titles and free-text
-        content are stored separately from checklist records. When signed in, project organization
-        and notebook content are stored in private workspace records under your account. When signed
-        out, notebook content is stored in this browser. Project organization and notebooks are not
-        shared with other household members, even when a project contains a reference to a shared
-        checklist. Each household member has their own project organization and notebooks.
-      </p>
+      <p><strong>Private projects and notebooks.</strong> Projects can remain private to your account, and their resource references are stored in your private project index. Private notebooks are stored separately from checklist records. Each project supports up to three notebooks and each notebook supports up to ten pages. When signed in, private notebook content is stored in an account workspace record; when signed out, it is stored in this browser. <strong>Shared projects.</strong> When you choose Share on a private project, a separate shared project copy is created. Its project metadata and all supported resource documents are stored under the shared project’s household record. Every project member can read and edit the project’s checklists and notebooks, including notebook pages. A shared notebook is not private to the person who created it. The project owner can delete the entire shared project; members can leave; removing an individual checklist or notebook removes it for all project members.</p>
 
       <p><strong>Technical information.</strong> GitHub Pages logs visitors’ IP addresses for
         security purposes. Google/Firebase may also process technical, diagnostic, and service
@@ -105,28 +89,14 @@
         you need a separate checklist copy.
       </p>
 
-      <p><strong>When you are signed in:</strong> personal checklist documents, project metadata,
-        and project notebook documents are stored in Cloud Firestore under your account. The
-        application’s Firestore rules are intended to restrict these personal records to the
-        signed-in owner. A working copy of notebook content is also cached in the current browser
-        for editing and pop-out windows; it may remain there after sign-out until browser site data
-        is cleared. Notebook records are stored separately from checklist records and are not
-        shared with household members. Shared checklist documents are stored separately and are
-        available to signed-in members of that household. Each member of a shared checklist may be
-        able to see and change its contents, including checklist notes and estimated costs.
-      </p>
+      <p><strong>When you are signed in:</strong> personal checklist documents and private project metadata are stored in Cloud Firestore under your account. The application’s Firestore rules are intended to restrict these personal records to the signed-in owner. Notebook working copies are also cached in the current browser for editing and pop-out windows; they may remain there after sign-out until browser site data is cleared. Shared project metadata and resource documents are stored below the project’s household record. Every signed-in member of a shared project can read and edit its checklists and notebooks, including checklist notes, estimated costs, and notebook page content. Older shared-checklist documents remain separately available to their existing household members.</p>
 
-      <p>Either signed-in member of a shared household can permanently delete its shared
-        checklist for everyone. This removes the checklist contents from active use for all
-        household members; the application retains a deletion marker and limited household metadata and membership records so other devices do
-        not recreate the deleted checklist and remaining members can recognize its deletion. These records may remain after the checklist contents are cleared. This action cannot be undone through the Service.
-        Permanently deleting a personal checklist removes that personal checklist from the
-        Service’s active cloud storage.</p>
+      <p>For older shared checklists, either signed-in member can permanently delete the checklist for everyone. In a shared project, a member can remove an individual checklist or notebook for everyone in that project; only the project owner can delete the entire project. The Service retains deletion markers and limited project or household metadata so older devices cannot recreate deleted resources. Project deletion and resource deletion cannot be undone through the Service. Permanently deleting a personal checklist removes that checklist from the Service’s active cloud storage.</p>
 
       <h2>4. Why information is used</h2>
       <p>Information is used only to provide and maintain the features you choose to use:
         saving and displaying checklists, syncing them between your devices, authenticating
-        accounts, creating and managing shared households and invitations, keeping the Service
+        accounts, creating and managing private and shared projects, project memberships and invitations, keeping the Service
         secure, diagnosing problems, responding to support or privacy requests, and meeting
         applicable legal obligations.</p>
       <p>The Service does not currently sell personal information, use checklist content for
@@ -142,16 +112,16 @@
           and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement">GitHub Privacy Statement</a>.</li>
         <li><strong>Google Firebase Authentication</strong> provides account creation and sign-in,
           including the optional Google sign-in flow.</li>
-        <li><strong>Google Cloud Firestore</strong> stores signed-in personal and shared checklist
-          information and related account/workspace records.</li>
+        <li><strong>Google Cloud Firestore</strong> stores signed-in personal checklist and private project records, shared project metadata and resources, legacy shared-checklist records, and related account/workspace records.</li>
       </ul>
       <p>These providers process information to supply their services under their own terms and
         privacy practices. See
         <a href="https://firebase.google.com/support/privacy">Firebase privacy and security information</a>
         and <a href="https://policies.google.com/privacy">Google’s Privacy Policy</a>.
         Information may also be disclosed where reasonably necessary to address security incidents,
-        protect users or the Service, or comply with a valid legal requirement. Shared checklist
-        information is disclosed to the members of that shared household through the Service.</p>
+        protect users or the Service, or comply with a valid legal requirement. Shared project
+        information is disclosed to every member of that project through the Service. Legacy
+        shared-checklist information remains visible to members of its existing household.</p>
 
       <h2>6. Processing outside your country</h2>
       <p>Google states that Firebase Authentication is operated from data centres in the United
@@ -161,20 +131,19 @@
         result, information may be subject to the laws of those jurisdictions.</p>
 
       <h2>7. Access, correction, export, and deletion</h2>
-      <p>You can view and edit checklist information in the Service and use the Export backup
-        feature to create a copy for yourself. You can permanently delete a personal checklist
-        from the checklist header. Either member can permanently delete a shared checklist for
-        everyone from the checklist header. Clearing browser storage removes the local browser
-        copy, but it does not delete a signed-in cloud copy.</p>
+      <p>You can view and edit your project resources in the Service and use Export backup to create a copy for yourself. You can permanently delete a personal checklist from the checklist header. In a shared project, members can remove individual checklists and notebooks for everyone in that project; only the project owner can delete the entire shared project. A member can leave a shared project without affecting the other members. Clearing browser storage removes the local browser copy, but it does not delete signed-in cloud data.</p>
       <p>You can permanently delete your account from the My account page. Deleting your
-        account removes your Firebase sign-in account, personal cloud checklists, project metadata,
-        notebook records, and local checklist/notebook copies stored in the browser where you complete the deletion. Local copies on other devices or browsers are not remotely erased and must be cleared separately. A minimal account-deletion marker is retained to stop already-issued sign-in sessions from recreating data. Invitations created by your account in the current version are revoked. Shared
-        checklists that you own are deleted for all members; the owner identifier and owner
-        membership are removed while a deletion marker is retained to prevent the checklist
-        from reappearing. Shared checklists that you joined remain available to the other
-        members, and your membership is removed. Export anything you want to keep before
-        deleting your account. Firebase may require you to verify your identity again before
-        completing deletion.</p>
+        account removes your Firebase sign-in account, personal cloud checklists, private project
+        metadata, private notebook records, and local checklist/notebook copies stored in the
+        browser where you complete the deletion. Local copies on other devices or browsers are
+        not remotely erased and must be cleared separately. A minimal account-deletion marker is
+        retained to stop already-issued sign-in sessions from recreating data. Invitations created
+        by your account are revoked. Shared projects that you own, including their checklists,
+        notebooks, and other resources, are deleted for all members. Shared projects that you
+        joined remain available to the other members, and your membership is removed. Older
+        shared checklists that you own continue to be deleted for all members. Export anything
+        you want to keep before deleting your account. Firebase may require you to verify your
+        identity again before completing deletion.</p>
       <p>To request access to, correction of, or deletion of information that cannot be managed
         through the Service, contact the operator using the privacy contact details below.</p>
       <p>When information is deleted from the active Service, residual copies may remain for a

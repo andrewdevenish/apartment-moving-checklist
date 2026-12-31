@@ -15,11 +15,14 @@ import {
   auth,
   db,
   doc,
+  collection,
+  getDocs,
   getDoc,
   setDoc,
   deleteDoc,
   onSnapshot,
   runTransaction,
+  writeBatch,
   serverTimestamp,
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -69,7 +72,8 @@ import {
   normalizeProjectNotebook,
   loadLocalProjectNotebook,
   saveLocalProjectNotebook,
-  removeLocalProjectNotebook
+  removeLocalProjectNotebook,
+  mergeProjectNotebook
 } from "./notes.js";
 
 import {
@@ -87,7 +91,7 @@ import {
 
 import { createDragController } from "./drag.js";
 
-import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
+import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, sharedProjectResourcesRef, sharedProjectResourceRef, createSharedProject, loadSharedProject, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
 
 // -----------------------------------------------------------------------------
 // Shared application state and small DOM helpers
@@ -137,6 +141,8 @@ let cloudWriteInFlight = false;
 let cloudSaveError = null;
 let cloudSignOutInProgress = false;
 let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
+let activeSharedProjectId = localStorage.getItem("apartmentMovingActiveSharedProjectId") || null;
+let activeSharedProjectChecklistId = localStorage.getItem("apartmentMovingActiveSharedProjectChecklistId") || null;
 let activePersonalChecklistId =
   localStorage.getItem(ACTIVE_PERSONAL_CHECKLIST_KEY) || "current";
 let workspaceEntries = [];
@@ -144,6 +150,8 @@ let personalChecklistEntries = [];
 let closedTabIds = new Set();
 let baseCloudItems = null;
 const sharedChecklistRemovalsInProgress = new Set();
+const sharedProjectSubscriptions = new Map();
+const sharedProjectRemovalsInProgress = new Set();
 
 function readLocalProjectIndex() {
   try {
@@ -178,6 +186,7 @@ let selectedNote = null;
 let notebookCache = new Map();
 let notebookCacheOwner = null;
 const notebookLoadPromises = new Map();
+const notebookBaseSnapshots = new Map();
 const notebookSubscriptions = new Map();
 const notebookSaveTimers = new Map();
 const notebookWritePromises = new Map();
@@ -210,8 +219,14 @@ async function saveProjectIndex() {
   projectStore.activeProjectId = activeProjectId || projectStore.projects[0]?.id || null;
 
   if (cloudUser) {
+    // Shared project contents and metadata live in their own member-protected
+    // project documents. This account-private index stores only private projects.
+    const privateStore = cloneProjectStore({
+      ...projectStore,
+      projects: projectStore.projects.filter(project => !project.sharedProjectId)
+    });
     await setDoc(projectsIndexRef(cloudUser.uid), {
-      ...cloneProjectStore(projectStore),
+      ...privateStore,
       updatedAt: serverTimestamp()
     });
     return;
@@ -231,40 +246,144 @@ function clearNotebookSubscriptions() {
   notebookSubscriptions.clear();
 }
 
+function unsubscribeSharedProject(projectId) {
+  for (const suffix of ["metadata", "resources"]) {
+    const key = `${projectId}:${suffix}`;
+    const unsubscribe = sharedProjectSubscriptions.get(key);
+    if (unsubscribe) unsubscribe();
+    sharedProjectSubscriptions.delete(key);
+  }
+}
+
+function clearSharedProjectSubscriptions() {
+  for (const unsubscribe of sharedProjectSubscriptions.values()) unsubscribe();
+  sharedProjectSubscriptions.clear();
+}
+
+function projectResourceFromSnapshot(snapshot) {
+  const resource = snapshot.data() || {};
+  if (resource.deleted === true) return null;
+  return {
+    id: `${resource.resourceType || "unknown"}:project:${snapshot.id}`,
+    type: resource.resourceType || "unknown",
+    sourceId: snapshot.id, sourceKind: "project",
+    title: String(resource.title || resource.payload?.name || snapshot.id).slice(0, 120),
+    order: Number.isInteger(resource.order) ? resource.order : 0,
+    createdAt: Date.now()
+  };
+}
+
+/** Follow shared project metadata and its typed resource collection in real time. */
+function subscribeToSharedProject(projectId, ownerUid) {
+  if (sharedProjectSubscriptions.has(`${projectId}:metadata`)) return;
+  const metadataUnsubscribe = onSnapshot(sharedProjectRef(db, projectId), snapshot => {
+    if (cloudUser?.uid !== ownerUid) return;
+    const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+    if (!project) return;
+    if (!snapshot.exists() || snapshot.data()?.deleted === true) {
+      // The owner performs the final resource cleanup after tombstoning. Other
+      // members can remove their membership immediately because access is revoked.
+      if (snapshot.exists() && snapshot.data()?.ownerUid === ownerUid) return;
+      void removeSharedProjectFromAccount(projectId);
+      return;
+    }
+    project.name = String(snapshot.data().name || project.name).slice(0, 60);
+    project.ownerUid = snapshot.data().ownerUid || project.ownerUid;
+    renderWorkspaceTabs();
+  }, () => notify("Shared project details could not be synchronized."));
+  const resourcesUnsubscribe = onSnapshot(sharedProjectResourcesRef(db, projectId), snapshot => {
+    if (cloudUser?.uid !== ownerUid) return;
+    const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+    if (!project) return;
+    project.resources = snapshot.docs.map(projectResourceFromSnapshot).filter(Boolean)
+      .sort((first, second) => Number(first.order ?? 0) - Number(second.order ?? 0));
+    renderWorkspaceTabs();
+  }, () => notify("Shared project resources could not be synchronized."));
+  sharedProjectSubscriptions.set(`${projectId}:metadata`, metadataUnsubscribe);
+  sharedProjectSubscriptions.set(`${projectId}:resources`, resourcesUnsubscribe);
+}
+
+
 /** Load a notebook only when the user opens it, then listen for edits from other tabs/devices. */
+/** Load a notebook from its containing project, whether private or shared. */
 async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
   const owner = cloudUser?.uid || "local";
   if (notebookCacheOwner !== owner) {
     clearNotebookSubscriptions();
     notebookCache.clear();
     notebookLoadPromises.clear();
+    notebookBaseSnapshots.clear();
     notebookCacheOwner = owner;
   }
   if (notebookCache.has(notebookId)) return notebookCache.get(notebookId);
   if (notebookLoadPromises.has(notebookId)) return notebookLoadPromises.get(notebookId);
 
+  const containingProject = projectStore?.projects?.find(project =>
+    project.sharedProjectId && (project.resources || []).some(resource =>
+      resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
+    )
+  ) || (selectedNote?.notebookId === notebookId
+    ? projectStore?.projects?.find(project => project.id === selectedNote.projectId && project.sharedProjectId)
+    : null);
+  const sharedProjectId = containingProject?.sharedProjectId || null;
+
   const loading = (async () => {
     let saved = null;
     let remoteMissing = false;
-    if (cloudUser) {
+    if (cloudUser && sharedProjectId) {
+      const snapshot = await getDoc(sharedProjectResourceRef(db, sharedProjectId, notebookId));
+      if (snapshot.exists() && snapshot.data()?.deleted !== true && snapshot.data()?.resourceType === "notes") {
+        saved = snapshot.data()?.payload || null;
+        notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(saved, notebookId));
+      } else {
+        remoteMissing = true;
+      }
+    } else if (cloudUser) {
       const snapshot = await getDoc(projectNotebookRef(cloudUser.uid, notebookId));
       if (snapshot.exists()) saved = snapshot.data();
       else remoteMissing = true;
     }
-    if (!saved) saved = loadLocalProjectNotebook(notebookId, cloudUser?.uid);
-    const notebook = normalizeProjectNotebook(
-      saved || { id: notebookId, title: fallbackTitle },
-      notebookId
-    );
+    // Never turn a missing or deleted shared notebook into a blank local notebook.
+    if (cloudUser && sharedProjectId && remoteMissing) {
+      throw new Error("This shared notebook is no longer available in the project.");
+    }
+    if (!saved && !sharedProjectId) saved = loadLocalProjectNotebook(notebookId, cloudUser?.uid);
+    const notebook = normalizeProjectNotebook(saved || { id: notebookId, title: fallbackTitle }, notebookId);
     notebookCache.set(notebookId, notebook);
     saveLocalProjectNotebook(notebook, cloudUser?.uid || null);
 
-    if (cloudUser) {
+    if (cloudUser && sharedProjectId) {
+      if (!notebookSubscriptions.has(notebookId)) {
+        const unsubscribe = onSnapshot(sharedProjectResourceRef(db, sharedProjectId, notebookId), snapshot => {
+          if (cloudUser?.uid !== owner) return;
+          if (!snapshot.exists() || snapshot.data()?.deleted === true) {
+            clearTimeout(notebookSaveTimers.get(notebookId));
+            notebookSaveTimers.delete(notebookId);
+            notebookCache.delete(notebookId);
+            notebookBaseSnapshots.delete(notebookId);
+            const pendingWrite = notebookWritePromises.get(notebookId);
+            if (pendingWrite) void pendingWrite.catch(() => {});
+            removeLocalProjectNotebook(notebookId);
+            if (selectedNote?.notebookId === notebookId) selectedNote = null;
+            notify("This notebook was removed from the shared project.");
+            renderWorkspaceTabs();
+            return;
+          }
+          if (snapshot.data()?.resourceType !== "notes") return;
+          const editor = $("projectList")?.querySelector(".project-notes-editor");
+          if ((editor && editor.contains(document.activeElement)) || notebookSaveTimers.has(notebookId) || notebookWritePromises.has(notebookId)) return;
+          const incoming = normalizeProjectNotebook(snapshot.data()?.payload || {}, notebookId);
+          notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(incoming, notebookId));
+          notebookCache.set(notebookId, incoming);
+          if (selectedNote?.notebookId === notebookId) renderWorkspaceTabs();
+        }, error => notify("Notebook sync failed: " + error.message));
+        notebookSubscriptions.set(notebookId, unsubscribe);
+      }
+    } else if (cloudUser) {
       if (remoteMissing) await saveProjectNotebook(notebookId);
       if (!notebookSubscriptions.has(notebookId)) {
-        const ownerUid = cloudUser.uid;
-        const unsubscribe = onSnapshot(projectNotebookRef(ownerUid, notebookId), snapshot => {
-          if (!snapshot.exists() || cloudUser?.uid !== ownerUid) return;
+        const unsubscribe = onSnapshot(projectNotebookRef(owner, notebookId), snapshot => {
+          if (!snapshot.exists() || cloudUser?.uid !== owner) return;
           const editor = $("projectList")?.querySelector(".project-notes-editor");
           if (editor && editor.contains(document.activeElement)) return;
           notebookCache.set(notebookId, normalizeProjectNotebook(snapshot.data(), notebookId));
@@ -276,14 +395,11 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
     return notebook;
   })();
   notebookLoadPromises.set(notebookId, loading);
-  try {
-    return await loading;
-  } finally {
-    notebookLoadPromises.delete(notebookId);
-  }
+  try { return await loading; }
+  finally { notebookLoadPromises.delete(notebookId); }
 }
 
-/** Save locally for browser continuity and to the signed-in account for sync. */
+/** Save notebook pages into the shared project resource path or private account path. */
 async function saveProjectNotebook(notebookId) {
   const notebook = notebookCache.get(notebookId);
   if (!notebook) return;
@@ -293,32 +409,82 @@ async function saveProjectNotebook(notebookId) {
   saveLocalProjectNotebook(snapshot, ownerUid);
   if (!ownerUid) return;
 
-  // Keep writes for this notebook in order if a page switch happens while a
-  // previous auto-save is still in flight.
+  const containingProject = projectStore?.projects?.find(project =>
+    project.sharedProjectId && (project.resources || []).some(resource =>
+      resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
+    )
+  );
+  const sharedProjectId = containingProject?.sharedProjectId || null;
+  const reference = sharedProjectId
+    ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
+    : projectNotebookRef(ownerUid, notebookId);
+  const sharedResource = (containingProject?.resources || []).find(resource =>
+    resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
+  );
   const previousWrite = notebookWritePromises.get(notebookId) || Promise.resolve();
-  const write = previousWrite.catch(() => {}).then(() => setDoc(
-    projectNotebookRef(ownerUid, notebookId),
-    { ...snapshot, updatedAt: serverTimestamp() }
-  ));
+  const write = previousWrite.catch(() => {}).then(async () => {
+    if (cloudUser?.uid !== ownerUid) {
+      throw new Error("The signed-in account changed before this notebook save could finish.");
+    }
+    if (!sharedProjectId) {
+      await setDoc(reference, { ...snapshot, updatedAt: serverTimestamp() });
+      return snapshot;
+    }
+
+    const hasBase = notebookBaseSnapshots.has(notebookId);
+    const base = notebookBaseSnapshots.get(notebookId);
+    return runTransaction(db, async transaction => {
+      const latest = await transaction.get(reference);
+      let merged;
+      let order = Number.isInteger(sharedResource?.order) ? sharedResource.order : Math.max(0, containingProject.resources.findIndex(resource => resource.sourceId === notebookId));
+      if (!latest.exists()) {
+        if (!hasBase || base !== null) {
+          throw new Error("This shared notebook is missing or was deleted. Your local edits were not uploaded.");
+        }
+        merged = snapshot;
+      } else {
+        const latestData = latest.data();
+        if (latestData.deleted === true || latestData.resourceType !== "notes") {
+          throw new Error("This shared notebook is no longer available. Your local edits were not uploaded.");
+        }
+        if (!hasBase || !base) {
+          throw new Error("The latest shared notebook could not be reconciled with this edit. Reload before continuing.");
+        }
+        order = Number.isInteger(latestData.order) ? latestData.order : order;
+        merged = mergeProjectNotebook(base, snapshot, latestData.payload || {});
+      }
+      transaction.set(reference, {
+        resourceType: "notes", title: merged.title, order, payload: merged,
+        updatedAt: serverTimestamp(), schemaVersion: 1
+      });
+      return merged;
+    });
+  });
   notebookWritePromises.set(notebookId, write);
   try {
-    await write;
+    const saved = await write;
+    saveLocalProjectNotebook(saved, ownerUid);
+    if (cloudUser?.uid !== ownerUid) return;
+    if (sharedProjectId) {
+      notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(saved, notebookId));
+      notebookCache.set(notebookId, saved);
+    }
   } finally {
     if (notebookWritePromises.get(notebookId) === write) notebookWritePromises.delete(notebookId);
   }
 }
-
 function notebookResource(project, notebookId) {
   return (project?.resources || []).find(resource =>
     resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
   );
 }
 
-function makeNotePageUrl(projectId, notebookId, pageId) {
+function makeNotePageUrl(projectId, notebookId, pageId, sharedProject = false) {
   const url = new URL("./note.html", location.href);
   url.searchParams.set("project", projectId);
   url.searchParams.set("notebook", notebookId);
   url.searchParams.set("page", pageId);
+  if (sharedProject) url.searchParams.set("shared", "1");
   return url.href;
 }
 
@@ -410,6 +576,7 @@ function resetNotebookContext(owner) {
   clearNotebookSubscriptions();
   notebookCache.clear();
   notebookLoadPromises.clear();
+  notebookBaseSnapshots.clear();
   notebookCacheOwner = owner;
   selectedNote = null;
 }
@@ -437,12 +604,12 @@ async function saveAccountIndex(user, updates) {
 }
 
 /** Add or update one shared checklist without dropping entries from other devices. */
-async function saveWorkspaceEntry(user, id, name) {
+async function saveWorkspaceEntry(user, id, name, entryType = DEFAULT_CHECKLIST_TYPE) {
   const reference = workspaceIndexRef(user.uid);
   const entry = {
     id,
-    name: String(name || "Shared checklist").trim().slice(0, 60),
-    type: DEFAULT_CHECKLIST_TYPE
+    name: String(name || (entryType === "project" ? "Shared project" : "Shared checklist")).trim().slice(0, 60),
+    type: entryType
   };
 
   workspaceEntries = await runTransaction(db, async transaction => {
@@ -571,28 +738,149 @@ async function loadWorkspaceEntries(user) {
     }
   }
 
+  // Legacy shared checklist tabs remain readable for backward compatibility.
+  // New project invitations load complete shared project containers.
   const availableChecklistEntries = [
     ...personalChecklistEntries.map(entry => ({ ...entry, kind: "personal" })),
-    ...workspaceEntries.map(entry => ({ ...entry, kind: "shared" }))
+    ...workspaceEntries.filter(entry => entry.type !== "project").map(entry => ({ ...entry, kind: "shared" }))
   ];
-  const activeProjectResource = activeWorkspaceId
-    ? createProjectResource({
-        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
-        sourceId: activeWorkspaceId,
-        sourceKind: "shared"
-      })
-    : createProjectResource({
-        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
-        sourceId: activePersonalChecklistId,
-        sourceKind: "personal"
-      });
+  const activeProjectResource = activeSharedProjectId && activeSharedProjectChecklistId
+    ? createProjectResource({ type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: activeSharedProjectChecklistId, sourceKind: "project" })
+    : activeWorkspaceId
+      ? createProjectResource({ type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: activeWorkspaceId, sourceKind: "shared" })
+      : createProjectResource({ type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: activePersonalChecklistId, sourceKind: "personal" });
 
-  projectStore = normalizeProjectStore(
-    projectsSnapshot.exists() ? projectsSnapshot.data() : null,
-    availableChecklistEntries,
-    activeProjectResource
-  );
+  const savedProjectIndex = projectsSnapshot.exists() ? projectsSnapshot.data() : null;
+  projectStore = normalizeProjectStore(savedProjectIndex, availableChecklistEntries, activeProjectResource);
+  const previousSharedProjects = Array.isArray(savedProjectIndex?.projects) ? savedProjectIndex.projects : [];
+  const deletedSharedProjectIds = [];
+  const deletedSharedProjectOwnerIds = new Set();
+  const sharedProjects = (await Promise.all(workspaceEntries.filter(entry => entry.type === "project").map(async entry => {
+    try {
+      const remote = await loadSharedProject(db, entry.id);
+      if (!remote) {
+        const membership = await getDoc(memberRef(db, entry.id, user.uid));
+        if (!membership.exists()) { deletedSharedProjectIds.push(entry.id); return null; }
+        throw new Error("The shared project record is missing.");
+      }
+      if (remote.deleted === true) {
+        // If the owner reloads during a partially completed deletion, finish
+        // removing the remaining resources before revoking the owner membership.
+        if (remote.ownerUid === user.uid) {
+          deletedSharedProjectOwnerIds.add(entry.id);
+          const remainingResources = await getDocs(sharedProjectResourcesRef(db, entry.id));
+          for (let offset = 0; offset < remainingResources.docs.length; offset += 400) {
+            const batch = writeBatch(db);
+            for (const resource of remainingResources.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+            await batch.commit();
+          }
+        }
+        deletedSharedProjectIds.push(entry.id);
+        return null;
+      }
+      const previous = previousSharedProjects.find(project => project.sharedProjectId === entry.id);
+      return {
+        id: entry.id, name: remote.name || entry.name || "Shared project",
+        createdAt: remote.createdAt || Date.now(), updatedAt: remote.updatedAt || Date.now(),
+        collapsed: Boolean(previous?.collapsed), sharedProjectId: entry.id, ownerUid: remote.ownerUid,
+        resources: (remote.resources || []).map(resource => ({
+          id: `${resource.resourceType}:project:${resource.id}`,
+          type: resource.resourceType, sourceId: resource.id, sourceKind: "project",
+          title: String(resource.title || resource.payload?.name || resource.id).slice(0, 120),
+          order: Number.isInteger(resource.order) ? resource.order : 0,
+          createdAt: resource.createdAt || Date.now()
+        }))
+      };
+    } catch (error) {
+      // Verify membership separately. A failed project/resource read does not
+      // prove revocation; retain the project unless the membership is confirmed absent.
+      try {
+        const membership = await getDoc(memberRef(db, entry.id, user.uid));
+        if (!membership.exists()) { deletedSharedProjectIds.push(entry.id); return null; }
+      } catch (membershipError) {
+        // If membership cannot be checked, preserve the local index and retry later.
+      }
+      const previous = previousSharedProjects.find(project => project.sharedProjectId === entry.id);
+      notify("Project data is temporarily unavailable. The project remains in your account; reload to retry.");
+      return {
+        id: entry.id, name: previous?.name || entry.name || "Shared project",
+        createdAt: previous?.createdAt || Date.now(), updatedAt: previous?.updatedAt || Date.now(),
+        collapsed: Boolean(previous?.collapsed), sharedProjectId: entry.id,
+        ownerUid: previous?.ownerUid || null, resources: [], unavailable: true
+      };
+    }
+  }))).filter(Boolean);
+  if (deletedSharedProjectIds.length) {
+    const cleanedProjectIds = [];
+    for (const projectId of new Set(deletedSharedProjectIds)) {
+      const membershipReference = memberRef(db, projectId, user.uid);
+      try {
+        await runTransaction(db, async transaction => {
+          const householdReference = doc(db, "households", projectId);
+          const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
+          if (!membership.exists()) return;
+          if (membership.data().role === "owner" && deletedSharedProjectOwnerIds.has(projectId) && household.exists() && household.data().ownerUid === user.uid) {
+            const markerReference = checklistRef(db, projectId);
+            const marker = await transaction.get(markerReference);
+            if (!marker.exists() || marker.data()?.deleted !== true) {
+              transaction.set(markerReference, {
+                items: [], name: "Deleted shared checklist", deleted: true,
+                deletedAt: serverTimestamp(), updatedAt: serverTimestamp(), schemaVersion: 1
+              });
+            }
+            const count = Number.isInteger(household.data().memberCount) ? household.data().memberCount : 1;
+            transaction.update(householdReference, {
+              ownerUid: null, name: "Deleted shared checklist", memberCount: Math.max(0, count - 1)
+            });
+          } else if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+            transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+          }
+          transaction.delete(membershipReference);
+        });
+        cleanedProjectIds.push(projectId);
+      } catch (error) { notify("A deleted project membership could not be cleaned up. Its account entry was retained for retry."); }
+    }
+    if (cleanedProjectIds.length) {
+      workspaceEntries = workspaceEntries.filter(entry => !cleanedProjectIds.includes(entry.id));
+      await saveAccountIndex(user, { workspaces: workspaceEntries });
+    }
+  }
+  projectStore.projects = projectStore.projects.filter(project => !project.sharedProjectId).concat(sharedProjects);
   activeProjectId = projectStore.activeProjectId;
+  if (!projectStore.projects.some(project => project.id === activeProjectId)) {
+    activeProjectId = projectStore.projects.find(project => !project.sharedProjectId)?.id || projectStore.projects[0]?.id || null;
+    projectStore.activeProjectId = activeProjectId;
+  }
+
+  if (activeSharedProjectId && sharedProjects.some(project => project.sharedProjectId === activeSharedProjectId)) {
+    const selectedProject = sharedProjects.find(project => project.sharedProjectId === activeSharedProjectId);
+    activeProjectId = selectedProject.id;
+    if (!selectedProject.resources.some(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId === activeSharedProjectChecklistId)) {
+      activeSharedProjectChecklistId = selectedProject.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)?.sourceId || null;
+      if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+    }
+    if (!activeSharedProjectChecklistId) {
+      activeSharedProjectId = null;
+      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    }
+  } else if (activeSharedProjectId) {
+    activeSharedProjectId = null;
+    activeSharedProjectChecklistId = null;
+    localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+    localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    if (!projectStore.projects.some(project => project.id === activeProjectId)) {
+      activeProjectId = projectStore.projects.find(project => !project.sharedProjectId)?.id || projectStore.projects[0]?.id || null;
+      projectStore.activeProjectId = activeProjectId;
+    }
+  }
+
+  // Keep project lists and resource names synchronized across project members.
+  for (const unsubscribe of sharedProjectSubscriptions.values()) unsubscribe();
+  sharedProjectSubscriptions.clear();
+  for (const project of sharedProjects) {
+    if (!project.unavailable) subscribeToSharedProject(project.sharedProjectId, user.uid);
+  }
 
   await Promise.all([
     savePersonalChecklistEntries(user),
@@ -621,15 +909,20 @@ function getChecklistEntries() {
 
   return [
     ...personalChecklistEntries.map(entry => ({
-      ...entry,
-      kind: "personal",
+      ...entry, kind: "personal",
       closed: closedTabIds.has(checklistTabKey("personal", entry.id))
     })),
-    ...workspaceEntries.map(entry => ({
-      ...entry,
-      kind: "shared",
+    ...workspaceEntries.filter(entry => entry.type !== "project").map(entry => ({
+      ...entry, kind: "shared",
       closed: closedTabIds.has(checklistTabKey("shared", entry.id))
-    }))
+    })),
+    ...(projectStore?.projects || []).filter(project => project.sharedProjectId).flatMap(project =>
+      (project.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST).map(resource => ({
+        id: resource.sourceId, name: resource.title || DEFAULT_CHECKLIST_NAME,
+        type: DEFAULT_CHECKLIST_TYPE, kind: "project", projectId: project.sharedProjectId,
+        closed: closedTabIds.has(checklistTabKey("project", resource.sourceId))
+      }))
+    )
   ];
 }
 
@@ -657,14 +950,18 @@ function renderWorkspaceTabs() {
       const expanded = !project.collapsed;
       const isActiveProject = activeProjectId === project.id;
 
-      const resourcesHtml = openEntries.length
+      const resourcesHtml = project.unavailable
+        ? '<p class="project-empty">Project data is temporarily unavailable. Your membership was retained; reload to retry.</p>'
+        : openEntries.length
         ? openEntries.map(({ entry }) => {
             const isActive = cloudUser
-              ? (entry.kind === "shared"
-                  ? activeWorkspaceId === entry.id
-                  : !activeWorkspaceId && activePersonalChecklistId === entry.id)
+              ? (entry.kind === "project"
+                  ? activeSharedProjectId === entry.projectId && activeSharedProjectChecklistId === entry.id
+                  : entry.kind === "shared"
+                    ? activeWorkspaceId === entry.id
+                    : !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === entry.id)
               : activeLocalChecklistId === entry.id;
-            const kindLabel = entry.kind === "shared" ? "Shared" : "Personal";
+            const kindLabel = entry.kind === "project" ? "Shared project" : entry.kind === "shared" ? "Legacy shared" : "Personal";
             return `
               <div class="project-resource-row ${isActive ? "active" : ""}">
                 <button
@@ -672,12 +969,13 @@ function renderWorkspaceTabs() {
                   type="button"
                   data-select-checklist="${escapeHtml(entry.id)}"
                   data-kind="${entry.kind}"
+                  data-project-id="${escapeHtml(entry.projectId || project.sharedProjectId || "")}"
                   aria-current="${isActive ? "page" : "false"}"
                   title="${kindLabel} checklist · ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
                 >
                   <span class="project-resource-icon" aria-hidden="true">${entry.kind === "shared" ? "↗" : "☷"}</span>
                   <span class="project-resource-label">${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</span>
-                  ${entry.kind === "shared" ? '<span class="project-resource-kind">Shared</span>' : ""}
+                  ${entry.kind === "project" ? '<span class="project-resource-kind">Project</span>' : entry.kind === "shared" ? '<span class="project-resource-kind">Legacy</span>' : ""}
                 </button>
                 <button
                   class="project-resource-move"
@@ -685,7 +983,8 @@ function renderWorkspaceTabs() {
                   data-move-project-checklist="${escapeHtml(entry.id)}"
                   data-kind="${entry.kind}"
                   aria-label="Move ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)} to another project"
-                  title="Move to another project"
+                  title="${entry.kind === "project" ? "A shared project resource stays inside its shared project" : "Move to another project"}"
+                  ${entry.kind === "project" ? "disabled" : ""}
                 >⇢</button>
                 <button
                   class="project-resource-close"
@@ -712,7 +1011,7 @@ function renderWorkspaceTabs() {
           }).join("")
         : '<p class="project-empty">No open checklists in this project.</p>';
 
-      const notesHtml = `
+      const notesHtml = project.unavailable ? "" : `
         <div class="project-notes-block">
           <div class="project-tool-heading">NOTEBOOKS</div>
           ${noteResources.length ? noteResources.map(resource => {
@@ -759,7 +1058,7 @@ function renderWorkspaceTabs() {
                 </button>
                 <div class="project-notebook-actions">
                   <button type="button" data-rename-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Rename notebook" title="Rename notebook">✎</button>
-                  <button type="button" data-move-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Move notebook to another project" title="Move notebook">⇢</button>
+                  <button type="button" data-move-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Move notebook to another project" title="${project.sharedProjectId ? "Shared notebooks stay inside their project" : "Move notebook"}" ${project.sharedProjectId ? "disabled" : ""}>⇢</button>
                   <button type="button" data-delete-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Delete notebook" title="Delete notebook">×</button>
                 </div>
               </div>
@@ -788,9 +1087,12 @@ function renderWorkspaceTabs() {
               <span class="project-nav-count">${resourceCount}</span>
             </button>
             <div class="project-nav-actions">
+              ${project.sharedProjectId
+                ? `<button type="button" data-copy-project-invite="${escapeHtml(project.sharedProjectId)}" aria-label="Invite someone to ${escapeHtml(project.name)}" title="Copy project invitation">↗</button>`
+                : `<button type="button" data-share-project="${escapeHtml(project.id)}" aria-label="Share ${escapeHtml(project.name)}" title="Share project">⇧</button>`}
               <button type="button" data-add-project-checklist="${escapeHtml(project.id)}" aria-label="Add checklist to ${escapeHtml(project.name)}" title="Add checklist">＋</button>
               <button type="button" data-rename-project="${escapeHtml(project.id)}" aria-label="Rename ${escapeHtml(project.name)}" title="Rename project">✎</button>
-              <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="Delete ${escapeHtml(project.name)}" title="Delete project">🗑</button>
+              <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="${project.sharedProjectId && project.ownerUid !== cloudUser?.uid ? "Leave" : "Delete"} ${escapeHtml(project.name)}" title="${project.sharedProjectId && project.ownerUid !== cloudUser?.uid ? "Leave shared project" : "Delete project"}">🗑</button>
             </div>
           </div>
           ${expanded ? `
@@ -818,8 +1120,15 @@ function renderWorkspaceTabs() {
     projectList.querySelectorAll("[data-select-checklist]").forEach(button => {
       button.onclick = () => {
         closeProjectSidebarOnMobile();
-        void switchChecklist(button.dataset.kind, button.dataset.selectChecklist);
+        void switchChecklist(button.dataset.kind, button.dataset.selectChecklist, button.dataset.projectId);
       };
+    });
+
+    projectList.querySelectorAll("[data-share-project]").forEach(button => {
+      button.onclick = () => void shareProject(button.dataset.shareProject);
+    });
+    projectList.querySelectorAll("[data-copy-project-invite]").forEach(button => {
+      button.onclick = () => void copyProjectInvitation(button.dataset.copyProjectInvite);
     });
 
     projectList.querySelectorAll("[data-close-project-checklist]").forEach(button => {
@@ -891,7 +1200,8 @@ function renderWorkspaceTabs() {
         if (!page || !projectId) return;
         try {
           await flushNotebookSave(notebookId, saveState);
-          location.href = makeNotePageUrl(projectId, notebookId, page.id);
+          const project = projectStore.projects.find(entry => entry.id === projectId);
+          location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
         } catch (error) {
           notify("The note could not be saved before opening the page: " + error.message);
         }
@@ -905,7 +1215,8 @@ function renderWorkspaceTabs() {
         const popup = window.open("about:blank", "_blank", "popup=yes,width=900,height=760,resizable=yes,scrollbars=yes");
         if (!popup) return notify("Your browser blocked the pop-out window. Allow pop-ups for this site and try again.");
         void flushNotebookSave(notebookId, saveState).then(() => {
-          popup.location.href = makeNotePageUrl(projectId, notebookId, page.id);
+          const project = projectStore.projects.find(entry => entry.id === projectId);
+          popup.location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
         }).catch(error => {
           popup.close();
           notify("The note could not be saved before opening the pop-out: " + error.message);
@@ -930,8 +1241,8 @@ function renderWorkspaceTabs() {
   if (list) {
     list.innerHTML = closedEntries.length
       ? closedEntries.map(entry => {
-          const kindLabel = entry.kind === "shared" ? "Shared checklist" : "Personal checklist";
-          const removeLabel = entry.kind === "shared" ? "Permanently delete for everyone" : "Permanently delete";
+          const kindLabel = entry.kind === "project" ? "Shared project checklist" : entry.kind === "shared" ? "Legacy shared checklist" : "Personal checklist";
+          const removeLabel = entry.kind === "project" ? "Delete for project members" : entry.kind === "shared" ? "Permanently delete for everyone" : "Permanently delete";
           return `
             <div class="closed-checklist-row">
               <div class="closed-checklist-name">
@@ -964,11 +1275,16 @@ function renderWorkspaceTabs() {
       if (!cloudUser) {
         updateStats(entry.items);
       } else {
-        const reference = entry.kind === "shared"
-          ? checklistRef(db, entry.id)
-          : doc(db, "users", cloudUser.uid, "checklist", entry.id);
+        const reference = entry.kind === "project"
+          ? sharedProjectResourceRef(db, entry.projectId, entry.id)
+          : entry.kind === "shared"
+            ? checklistRef(db, entry.id)
+            : doc(db, "users", cloudUser.uid, "checklist", entry.id);
         getDoc(reference)
-          .then(snapshot => updateStats(snapshot.exists() ? snapshot.data().items : []))
+          .then(snapshot => {
+            const items = entry.kind === "project" ? snapshot.data()?.payload?.items : snapshot.data()?.items;
+            updateStats(snapshot.exists() ? items : []);
+          })
           .catch(() => { stats.textContent = "Checklist details unavailable"; });
       }
     });
@@ -983,40 +1299,65 @@ function renderWorkspaceTabs() {
   }
 }
 
-/** Update the account panel to describe the active personal or shared checklist. */
+/** Update the account panel to describe the active personal or shared resource. */
 function updateWorkspaceControls() {
-  const shared = Boolean(activeWorkspaceId);
-  const current = shared
+  const sharedProject = projectStore.projects.find(project => project.sharedProjectId && (project.sharedProjectId === activeSharedProjectId || project.id === activeProjectId));
+  const legacyShared = Boolean(activeWorkspaceId);
+  const current = legacyShared
     ? workspaceEntries.find(entry => entry.id === activeWorkspaceId)
     : personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId);
 
-  $("workspaceMode").textContent = shared
-    ? "Shared checklist · " + (current?.name || "Shared checklist")
-    : "Personal checklist · " + (current?.name || DEFAULT_CHECKLIST_NAME) + " · private to your account";
-  $("copyInviteBtn").classList.toggle("hidden", !shared);
+  $("workspaceMode").textContent = sharedProject
+    ? "Shared project · " + sharedProject.name
+    : legacyShared
+      ? "Legacy shared checklist · " + (current?.name || "Shared checklist")
+      : "Personal checklist · " + (current?.name || DEFAULT_CHECKLIST_NAME) + " · private to your account";
+  $("copyInviteBtn").classList.add("hidden");
+  $("createWorkspaceBtn").classList.add("hidden");
   $("linkGoogleBtn").classList.toggle("hidden",
     Boolean(cloudUser?.providerData?.some(provider => provider.providerId === "google.com")));
   renderWorkspaceTabs();
 }
 
-/** Switch between checklist documents while finishing writes to the previous one. */
-async function switchChecklist(kind, id) {
+/** Switch the active checklist, including a checklist stored inside a shared project. */
+async function switchChecklist(kind, id, projectId = null) {
   if (cloudUser) {
-    const alreadyActive = kind === "shared"
-      ? activeWorkspaceId === id
-      : !activeWorkspaceId && activePersonalChecklistId === id;
+    const alreadyActive = kind === "project"
+      ? activeSharedProjectId === projectId && activeSharedProjectChecklistId === id
+      : kind === "shared"
+        ? activeWorkspaceId === id && !activeSharedProjectId
+        : !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === id;
     if (alreadyActive) return;
 
     try {
       await waitForCloudSave();
-
-      if (kind === "shared") {
+      if (kind === "project") {
+        const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+        if (!project || !(project.resources || []).some(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId === id)) {
+          throw new Error("That checklist is no longer part of this shared project.");
+        }
+        activeWorkspaceId = null;
+        activeSharedProjectId = projectId;
+        activeSharedProjectChecklistId = id;
+        localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+        localStorage.setItem("apartmentMovingActiveSharedProjectId", projectId);
+        localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", id);
+        activeProjectId = project.id;
+      } else if (kind === "shared") {
         activeWorkspaceId = id;
+        activeSharedProjectId = null;
+        activeSharedProjectChecklistId = null;
+        localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+        localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
         localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
       } else {
         activeWorkspaceId = null;
+        activeSharedProjectId = null;
+        activeSharedProjectChecklistId = null;
         activePersonalChecklistId = id;
         localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+        localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+        localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
         localStorage.setItem(ACTIVE_PERSONAL_CHECKLIST_KEY, id);
       }
 
@@ -1034,7 +1375,6 @@ async function switchChecklist(kind, id) {
   if (kind !== "personal") return;
   const entry = localChecklistStore.checklists.find(item => item.id === id);
   if (!entry || activeLocalChecklistId === id) return;
-
   activeLocalChecklistId = id;
   localChecklistStore.activeId = id;
   data = entry.items.map(normalizeItem);
@@ -1054,7 +1394,8 @@ async function closeChecklist(kind, id) {
   if (!target || target.closed) return;
 
   if (cloudUser) {
-    if (kind === "personal" && activePersonalChecklistId === id && !activeWorkspaceId) {
+    if ((kind === "personal" && activePersonalChecklistId === id && !activeWorkspaceId && !activeSharedProjectId) ||
+        (kind === "project" && activeSharedProjectId && activeSharedProjectChecklistId === id)) {
       await waitForCloudSave();
     }
     closedTabIds.add(key);
@@ -1066,7 +1407,11 @@ async function closeChecklist(kind, id) {
   }
 
   const wasActive = cloudUser
-    ? (kind === "shared" ? activeWorkspaceId === id : !activeWorkspaceId && activePersonalChecklistId === id)
+    ? (kind === "project"
+        ? activeSharedProjectChecklistId === id
+        : kind === "shared"
+          ? activeWorkspaceId === id
+          : !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === id)
     : activeLocalChecklistId === id;
 
   renderWorkspaceTabs();
@@ -1097,7 +1442,8 @@ async function reopenChecklist(kind, id) {
   }
 
   renderWorkspaceTabs();
-  await switchChecklist(kind, id);
+  const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
+  await switchChecklist(kind, id, entry?.projectId || null);
 }
 
 /** Create a new personal checklist seeded from the public starter list. */
@@ -1109,7 +1455,28 @@ async function createPersonalChecklist(name, requestedProjectId = activeProjectI
   const targetProject = projectStore.projects.find(project => project.id === requestedProjectId) ||
     projectStore.projects[0];
 
-  if (cloudUser) {
+  if (cloudUser && targetProject.sharedProjectId) {
+    await waitForCloudSave();
+    const sharedResourceId = record.id;
+    await setDoc(sharedProjectResourceRef(db, targetProject.sharedProjectId, sharedResourceId), {
+      resourceType: "checklist",
+      title: record.name,
+      order: (targetProject.resources || []).length,
+      payload: { items: record.items, name: record.name, type: record.type },
+      updatedAt: serverTimestamp(), schemaVersion: 1
+    });
+    addProjectResource(projectStore, targetProject.id, createProjectResource({
+      type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: sharedResourceId, sourceKind: "project", title: record.name
+    }));
+    activeProjectId = targetProject.id;
+    activeWorkspaceId = null;
+    activeSharedProjectId = targetProject.sharedProjectId;
+    activeSharedProjectChecklistId = sharedResourceId;
+    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    localStorage.setItem("apartmentMovingActiveSharedProjectId", activeSharedProjectId);
+    localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+    await connectCloud(cloudUser);
+  } else if (cloudUser) {
     await waitForCloudSave();
     await setDoc(doc(db, "users", cloudUser.uid, "checklist", record.id), {
       items: record.items,
@@ -1165,10 +1532,166 @@ async function createPersonalChecklist(name, requestedProjectId = activeProjectI
 }
 
 
+/** Copy a private project and its current checklist/notebook contents into a new shared project. */
+async function shareProject(projectId) {
+  if (!cloudUser || !cloudReady) return notify("Sign in and wait for cloud sync before sharing a project.");
+  const sourceProject = projectStore.projects.find(project => project.id === projectId && !project.sharedProjectId);
+  if (!sourceProject) return notify("Only a private project can be shared this way.");
+  if (!window.confirm(`Share a complete copy of "${sourceProject.name}"? All checklists and notebooks in it, including item details, costs, notes, and notebook pages, will become accessible to everyone invited. The original project and its source data will remain unchanged.`)) return;
+
+  try {
+    await waitForCloudSave();
+    await flushPendingNotebookSaves();
+    const resources = [];
+    for (const resource of sourceProject.resources || []) {
+      let content = {};
+      if (resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST) {
+        const reference = resource.sourceKind === "shared"
+          ? checklistRef(db, resource.sourceId)
+          : resource.sourceKind === "personal"
+            ? doc(db, "users", cloudUser.uid, "checklist", resource.sourceId)
+            : null;
+        if (!reference) throw new Error("A checklist in this project could not be safely copied.");
+        const snapshot = await getDoc(reference);
+        if (!snapshot.exists() || snapshot.data()?.deleted === true) throw new Error(`Checklist "${resource.title || "Untitled"}" is unavailable. Nothing was shared.`);
+        const saved = snapshot.data();
+        content = { items: Array.isArray(saved.items) ? saved.items.map(item => ({ ...item })) : [], name: String(saved.name || resource.title || DEFAULT_CHECKLIST_NAME), type: saved.type || DEFAULT_CHECKLIST_TYPE };
+      } else if (resource.type === PROJECT_RESOURCE_TYPES.NOTES) {
+        if (resource.sourceKind !== "personal") throw new Error("A notebook in this project could not be safely copied.");
+        const snapshot = await getDoc(projectNotebookRef(cloudUser.uid, resource.sourceId));
+        const saved = snapshot.exists() ? snapshot.data() : loadLocalProjectNotebook(resource.sourceId, cloudUser.uid);
+        if (!saved) throw new Error(`Notebook "${resource.title || "Untitled"}" is unavailable. Nothing was shared.`);
+        content = normalizeProjectNotebook(saved, resource.sourceId);
+      } else {
+        throw new Error(`The "${resource.type}" feature does not yet have a safe sharing adapter. No project data was shared.`);
+      }
+      resources.push({ id: crypto.randomUUID(), toolType: resource.type, title: resource.title || content.name || content.title || resource.type, content });
+    }
+
+    const sharedId = await createSharedProject(db, cloudUser, sourceProject.name, resources);
+    const remote = await loadSharedProject(db, sharedId);
+    if (!remote) throw new Error("The new shared project could not be verified after creation.");
+    const sharedProject = {
+      id: sharedId, name: remote.name, createdAt: Date.now(), updatedAt: Date.now(), collapsed: false,
+      sharedProjectId: sharedId, ownerUid: cloudUser.uid,
+      resources: (remote.resources || []).map(resource => ({
+        id: `${resource.resourceType}:project:${resource.id}`, type: resource.resourceType,
+        sourceId: resource.id, sourceKind: "project",
+        title: String(resource.title || resource.payload?.name || resource.id).slice(0, 120),
+        order: Number.isInteger(resource.order) ? resource.order : 0, createdAt: Date.now()
+      }))
+    };
+    sourceProject.collapsed = true;
+    projectStore.projects.push(sharedProject);
+    workspaceEntries = workspaceEntries.filter(entry => entry.id !== sharedId);
+    workspaceEntries.push({ id: sharedId, name: sourceProject.name, type: "project" });
+    await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
+    activeProjectId = sharedId;
+    activeSharedProjectChecklistId = sharedProject.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)?.sourceId || null;
+    activeSharedProjectId = activeSharedProjectChecklistId ? sharedId : null;
+    activeWorkspaceId = null;
+    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    if (activeSharedProjectId) localStorage.setItem("apartmentMovingActiveSharedProjectId", sharedId);
+    else localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+    if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+    else localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    subscribeToSharedProject(sharedId, cloudUser.uid);
+    await saveProjectIndex();
+    renderWorkspaceTabs();
+    if (activeSharedProjectId) await connectCloud(cloudUser);
+    else { cloudReady = true; updateWorkspaceControls(); }
+    notify(`"${sourceProject.name}" was shared as a new project. The original project and its source data were left unchanged.`);
+  } catch (error) {
+    notify("Could not share project: " + error.message);
+  }
+}
+
+/** Create a project-wide invitation link using the existing single-use invite system. */
+async function copyProjectInvitation(projectId) {
+  if (!cloudUser) return notify("Sign in before inviting someone to a project.");
+  if (!projectStore.projects.some(entry => entry.sharedProjectId === projectId)) return notify("That shared project is no longer available.");
+  try {
+    const token = await createInvite(db, cloudUser, projectId);
+    const link = location.origin + location.pathname + "#join=" + token;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+      notify("Seven-day project invitation copied. Send it only to the intended person.");
+    } else {
+      prompt("Copy this seven-day project invitation and share it with the intended person:", link);
+    }
+  } catch (error) { notify("Could not create project invitation: " + error.message); }
+}
+
+/** Remove this account from a deleted or revoked shared project. */
+async function removeSharedProjectFromAccount(projectId) {
+  if (!cloudUser || sharedProjectRemovalsInProgress.has(projectId)) return;
+  sharedProjectRemovalsInProgress.add(projectId);
+  try {
+    const membershipReference = memberRef(db, projectId, cloudUser.uid);
+    const existingMembership = await getDoc(membershipReference);
+    if (existingMembership.exists()) {
+      await runTransaction(db, async transaction => {
+        const membership = await transaction.get(membershipReference);
+        if (!membership.exists()) return;
+        const householdReference = doc(db, "households", projectId);
+        const household = await transaction.get(householdReference);
+        if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+          transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+        }
+        transaction.delete(membershipReference);
+      });
+    }
+
+    const departingProject = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+    const departingNotebookIds = (departingProject?.resources || [])
+      .filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES)
+      .map(resource => resource.sourceId);
+    for (const notebookId of departingNotebookIds) {
+      clearTimeout(notebookSaveTimers.get(notebookId));
+      notebookSaveTimers.delete(notebookId);
+      const pendingWrite = notebookWritePromises.get(notebookId);
+      if (pendingWrite) await pendingWrite.catch(() => {});
+      notebookWritePromises.delete(notebookId);
+      const unsubscribe = notebookSubscriptions.get(notebookId);
+      if (unsubscribe) unsubscribe();
+      notebookSubscriptions.delete(notebookId);
+      notebookCache.delete(notebookId);
+      notebookBaseSnapshots.delete(notebookId);
+      removeLocalProjectNotebook(notebookId);
+      if (selectedNote?.notebookId === notebookId) selectedNote = null;
+    }
+
+    unsubscribeSharedProject(projectId);
+    projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
+    workspaceEntries = workspaceEntries.filter(entry => entry.id !== projectId);
+    const wasSelectedProject = activeProjectId === projectId;
+    const wasActiveSharedChecklist = activeSharedProjectId === projectId;
+    if (wasActiveSharedChecklist) {
+      activeSharedProjectId = null;
+      activeSharedProjectChecklistId = null;
+      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+      if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+      cloudReady = false;
+    }
+    if (wasSelectedProject || wasActiveSharedChecklist) {
+      activeProjectId = projectStore.projects.find(entry => !entry.sharedProjectId)?.id || projectStore.projects[0]?.id || null;
+      projectStore.activeProjectId = activeProjectId;
+    }
+    await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
+    await saveProjectIndex();
+    if (wasActiveSharedChecklist) await connectCloud(cloudUser);
+    else renderWorkspaceTabs();
+  } finally {
+    sharedProjectRemovalsInProgress.delete(projectId);
+  }
+}
+
 /** Move a checklist reference between projects without changing its contents. */
 async function moveChecklistToProject(kind, id) {
   const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
   if (!entry) return;
+  if (kind === "project") return notify("A checklist must stay inside its shared project.");
 
   const resource = createProjectResource({
     type: PROJECT_RESOURCE_TYPES.CHECKLIST,
@@ -1177,7 +1700,7 @@ async function moveChecklistToProject(kind, id) {
     title: entry.name
   });
   const currentProject = findProjectForResource(projectStore, resource);
-  const destinations = projectStore.projects.filter(project => project.id !== currentProject?.id);
+  const destinations = projectStore.projects.filter(project => project.id !== currentProject?.id && !project.sharedProjectId);
   if (!destinations.length) {
     return notify("Create another project before moving this checklist.");
   }
@@ -1225,72 +1748,124 @@ async function createChecklistForProject(projectId) {
   }
 }
 
-/** Rename a project without affecting any checklist content. */
+/** Rename a private project locally or a shared project at its member-protected root. */
 async function renameProject(projectId) {
   const project = projectStore.projects.find(entry => entry.id === projectId);
   if (!project) return;
-
   const enteredName = prompt("Rename project:", project.name);
   if (enteredName === null) return;
   const name = enteredName.trim().slice(0, 60);
   if (!name) return notify("Enter a project name.");
-
-  project.name = name;
-  project.updatedAt = Date.now();
-  await saveProjectIndex();
+  if (project.sharedProjectId) {
+    const reference = sharedProjectRef(db, project.sharedProjectId);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists() || snapshot.data()?.deleted === true) return notify("This shared project is no longer available.");
+    await setDoc(reference, { ...snapshot.data(), name, updatedAt: serverTimestamp() });
+    workspaceEntries = workspaceEntries.map(entry => entry.id === project.sharedProjectId ? { ...entry, name } : entry);
+    await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
+  } else {
+    project.name = name;
+    project.updatedAt = Date.now();
+    await saveProjectIndex();
+  }
   renderWorkspaceTabs();
   notify("Project renamed.");
 }
 
-/**
- * Delete only the project container. Its checklists and other resources are
- * moved to another project, so this action never deletes feature content.
- */
+/** Delete a private project locally, leave a shared project, or delete it as its owner. */
 async function deleteProject(projectId) {
   const project = projectStore.projects.find(entry => entry.id === projectId);
   if (!project) return;
 
-  if (!confirm(`Delete the project "${project.name}"? Its checklists and notebooks will be moved to another project, not deleted.`)) {
+  if (project.sharedProjectId) {
+    const sharedId = project.sharedProjectId;
+    const isOwner = project.ownerUid === cloudUser?.uid;
+    if (!isOwner) {
+      if (!confirm(`Leave "${project.name}"? You will lose access to its checklists, notebooks, and all other project resources. Other members will keep the project.`)) return;
+      await removeSharedProjectFromAccount(sharedId);
+      notify(`You left "${project.name}".`);
+      return;
+    }
+
+    if (!confirm(`Permanently delete "${project.name}" for everyone? All project checklists, notebook pages, and other resources will be deleted for every member. This cannot be undone.`)) return;
+    try {
+      await waitForCloudSave();
+      await flushPendingNotebookSaves();
+      const projectReference = sharedProjectRef(db, sharedId);
+      const currentProject = await getDoc(projectReference);
+      if (!currentProject.exists() || currentProject.data()?.ownerUid !== cloudUser.uid) {
+        throw new Error("Project ownership could not be verified. Nothing was deleted.");
+      }
+      if (currentProject.data()?.deleted !== true) {
+        await setDoc(projectReference, {
+          ...currentProject.data(), deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+      }
+      // Closing the project first prevents members from creating or editing
+      // resources while its owner removes the stored resource documents.
+      const resourceSnapshot = await getDocs(sharedProjectResourcesRef(db, sharedId));
+      for (let offset = 0; offset < resourceSnapshot.docs.length; offset += 400) {
+        const batch = writeBatch(db);
+        for (const resource of resourceSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+        await batch.commit();
+      }
+      const householdReference = doc(db, "households", sharedId);
+      const membershipReference = memberRef(db, sharedId, cloudUser.uid);
+      const compatibilityChecklistReference = checklistRef(db, sharedId);
+      await runTransaction(db, async transaction => {
+        const [projectSnapshot, household, membership, oldChecklist] = await Promise.all([
+          transaction.get(projectReference), transaction.get(householdReference),
+          transaction.get(membershipReference), transaction.get(compatibilityChecklistReference)
+        ]);
+        if (!projectSnapshot.exists() || projectSnapshot.data()?.ownerUid !== cloudUser.uid || projectSnapshot.data()?.deleted !== true) {
+          throw new Error("Project ownership or deletion state could not be verified. Nothing else was deleted.");
+        }
+        if (!household.exists() || household.data().ownerUid !== cloudUser.uid || !membership.exists() || membership.data().role !== "owner") {
+          throw new Error("Project ownership could not be verified. Nothing else was deleted.");
+        }
+        transaction.set(compatibilityChecklistReference, {
+          items: [], name: "Deleted shared checklist", deleted: true, deletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(), schemaVersion: 1
+        });
+        transaction.update(householdReference, {
+          ownerUid: null, name: "Deleted shared checklist",
+          memberCount: Math.max(0, (Number.isInteger(household.data().memberCount) ? household.data().memberCount : 1) - 1)
+        });
+        transaction.delete(membershipReference);
+      });
+      await removeSharedProjectFromAccount(sharedId);
+      notify(`"${project.name}" was deleted for all project members.`);
+    } catch (error) { notify("Could not delete the shared project: " + error.message); }
     return;
   }
 
+  if (!confirm(`Delete the project "${project.name}"? Its checklists and notebooks will be moved to another project, not deleted.`)) return;
   const wasActiveProject = activeProjectId === projectId;
-  let remaining = projectStore.projects.filter(entry => entry.id !== projectId);
-  if (!remaining.length) {
-    remaining = [createProjectRecord(DEFAULT_PROJECT_NAME)];
+  const remaining = projectStore.projects.filter(entry => entry.id !== projectId);
+  let privateDestinations = remaining.filter(entry => !entry.sharedProjectId);
+  if (!privateDestinations.length) {
+    const freshPrivateProject = createProjectRecord(DEFAULT_PROJECT_NAME);
+    remaining.push(freshPrivateProject);
+    privateDestinations = [freshPrivateProject];
   }
-
   const notebooksToMove = (project.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length;
-  const destination = remaining.find(candidate =>
-    (candidate.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length +
-      notebooksToMove <= MAX_NOTEBOOKS_PER_PROJECT
+  const destination = privateDestinations.find(candidate =>
+    (candidate.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length + notebooksToMove <= MAX_NOTEBOOKS_PER_PROJECT
   );
-  if (!destination) {
-    return notify("There is not enough notebook space in another project. Move or delete some notebooks first.");
-  }
-  if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) {
-    destination.collapsed = false;
-  }
+  if (!destination) return notify("There is not enough notebook space in another private project. Move or delete some notebooks first.");
+  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) destination.collapsed = false;
   if (selectedNote?.projectId === projectId) selectedNote.projectId = destination.id;
   for (const resource of project.resources || []) {
-    const alreadyThere = destination.resources.some(entry =>
-      entry.type === resource.type &&
-      entry.sourceId === resource.sourceId &&
-      entry.sourceKind === resource.sourceKind
-    );
+    const alreadyThere = destination.resources.some(entry => entry.type === resource.type && entry.sourceId === resource.sourceId && entry.sourceKind === resource.sourceKind);
     if (!alreadyThere) destination.resources.push({ ...resource });
   }
-
   projectStore.projects = remaining;
-  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) {
-    activeProjectId = destination.id;
-  }
+  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) activeProjectId = destination.id;
   projectStore.activeProjectId = activeProjectId;
   await saveProjectIndex();
   renderWorkspaceTabs();
   notify(`"${project.name}" deleted. Its contents remain in "${destination.name}".`);
 }
-
 
 
 /** Select a notebook and show its first page in the project sidebar. */
@@ -1343,11 +1918,12 @@ async function createNotebookForProject(projectId) {
 
   const notebook = createProjectNotebook(title);
   notebookCache.set(notebook.id, notebook);
+  if (project.sharedProjectId) notebookBaseSnapshots.set(notebook.id, null);
   saveLocalProjectNotebook(notebook, cloudUser?.uid || null);
   addProjectResource(projectStore, projectId, createProjectResource({
     type: PROJECT_RESOURCE_TYPES.NOTES,
     sourceId: notebook.id,
-    sourceKind: "personal",
+    sourceKind: project.sharedProjectId ? "project" : "personal",
     title: notebook.title
   }));
   activeProjectId = projectId;
@@ -1417,8 +1993,9 @@ async function moveProjectNotebook(projectId, notebookId) {
   const source = projectStore.projects.find(entry => entry.id === projectId);
   const resource = notebookResource(source, notebookId);
   if (!source || !resource) return;
+  if (source.sharedProjectId) return notify("A notebook must stay inside its shared project.");
   const destinations = projectStore.projects.filter(project =>
-    project.id !== projectId &&
+    !project.sharedProjectId && project.id !== projectId &&
     (project.resources || []).filter(entry => entry.type === PROJECT_RESOURCE_TYPES.NOTES).length < MAX_NOTEBOOKS_PER_PROJECT
   );
   if (!destinations.length) return notify("There is no other project with room for another notebook.");
@@ -1457,13 +2034,22 @@ async function deleteProjectNotebook(projectId, notebookId) {
   if (pendingWrite) await pendingWrite.catch(() => {});
   notebookWritePromises.delete(notebookId);
   notebookCache.delete(notebookId);
+  notebookBaseSnapshots.delete(notebookId);
   removeLocalProjectNotebook(notebookId);
   removeProjectResource(projectStore, {
     type: PROJECT_RESOURCE_TYPES.NOTES,
     sourceId: notebookId,
-    sourceKind: "personal"
+    sourceKind: project.sharedProjectId ? "project" : "personal"
   });
-  if (cloudUser) await deleteDoc(projectNotebookRef(cloudUser.uid, notebookId));
+  if (cloudUser && project.sharedProjectId) {
+    const reference = sharedProjectResourceRef(db, project.sharedProjectId, notebookId);
+    const snapshot = await getDoc(reference);
+    if (snapshot.exists() && snapshot.data()?.deleted !== true) {
+      await setDoc(reference, { ...snapshot.data(), deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    }
+  } else if (cloudUser) {
+    await deleteDoc(projectNotebookRef(cloudUser.uid, notebookId));
+  }
   if (selectedNote?.notebookId === notebookId) selectedNote = null;
   await saveProjectIndex();
   renderWorkspaceTabs();
@@ -1518,6 +2104,41 @@ async function permanentlyDeleteChecklist(kind, id) {
   const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
   if (!entry) return;
 
+  if (kind === "project") {
+    const project = projectStore.projects.find(entry => entry.sharedProjectId === getChecklistEntries().find(item => item.kind === "project" && item.id === id)?.projectId);
+    if (!project || !cloudUser) return;
+    if (!confirm(`Delete "${entry.name}" from "${project.name}" for every project member? This cannot be undone.`)) return;
+    await waitForCloudSave();
+    const checklistReference = sharedProjectResourceRef(db, project.sharedProjectId, id);
+    const checklistSnapshot = await getDoc(checklistReference);
+    if (!checklistSnapshot.exists() || checklistSnapshot.data()?.deleted === true) {
+      return notify("This checklist has already been removed from the shared project.");
+    }
+    await setDoc(checklistReference, { ...checklistSnapshot.data(), deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    project.resources = project.resources.filter(resource => !(resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId === id));
+    closedTabIds.delete(checklistTabKey("project", id));
+    await saveClosedTabIds(cloudUser);
+    const wasActive = activeSharedProjectId === project.sharedProjectId && activeSharedProjectChecklistId === id;
+    if (wasActive) {
+      if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+      const nextChecklist = project.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST);
+      activeSharedProjectChecklistId = nextChecklist?.sourceId || null;
+      if (activeSharedProjectChecklistId) {
+        localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+      } else {
+        activeSharedProjectId = null;
+        localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+        localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      }
+      cloudReady = false;
+      await connectCloud(cloudUser);
+    } else {
+      renderWorkspaceTabs();
+    }
+    notify(`"${entry.name}" was deleted from the shared project.`);
+    return;
+  }
+
   if (kind === "shared") {
     const confirmed = window.confirm(
       `Permanently delete "${entry.name}" for everyone? All household members will lose access to this shared checklist and its contents. This cannot be undone.`
@@ -1552,7 +2173,7 @@ async function permanentlyDeleteChecklist(kind, id) {
   if (!confirmed) return;
 
   const wasActive = cloudUser
-    ? !activeWorkspaceId && activePersonalChecklistId === id
+    ? !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === id
     : activeLocalChecklistId === id;
 
   if (cloudUser) {
@@ -1635,6 +2256,9 @@ async function permanentlyDeleteChecklist(kind, id) {
 /** Return the Firestore document belonging to the active personal or shared checklist. */
 
 function cloudDocument() {
+  if (activeSharedProjectId && activeSharedProjectChecklistId) {
+    return sharedProjectResourceRef(db, activeSharedProjectId, activeSharedProjectChecklistId);
+  }
   return activeWorkspaceId
     ? checklistRef(db, activeWorkspaceId)
     : doc(db, "users", cloudUser.uid, "checklist", activePersonalChecklistId || "current");
@@ -1748,43 +2372,50 @@ async function connectCloud(user) {
   );
 
   try {
+    if (activeSharedProjectId) {
+      const [membership, projectSnapshot] = await Promise.all([
+        getDoc(memberRef(db, activeSharedProjectId, user.uid)),
+        getDoc(sharedProjectRef(db, activeSharedProjectId))
+      ]);
+      if (!membership.exists() || !projectSnapshot.exists() || projectSnapshot.data()?.deleted === true) {
+        await removeSharedProjectFromAccount(activeSharedProjectId);
+        return;
+      }
+    }
     if (activeWorkspaceId) {
       const membership = await getDoc(memberRef(db, activeWorkspaceId, user.uid));
-      if (!membership.exists()) {
-        activeWorkspaceId = null;
-        localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-      }
+      if (!membership.exists()) { activeWorkspaceId = null; localStorage.removeItem(WORKSPACE_STORAGE_KEY); }
     }
     await loadWorkspaceEntries(user);
     updateWorkspaceControls();
     const reference = cloudDocument();
     const firstSnapshot = await getDoc(reference);
+    const projectChecklist = Boolean(activeSharedProjectId && activeSharedProjectChecklistId);
 
     if (activeWorkspaceId && (!firstSnapshot.exists() || firstSnapshot.data()?.deleted === true)) {
       const deletedId = activeWorkspaceId;
       await removeSharedChecklistFromAccount(deletedId);
       return;
     }
+    if (projectChecklist && (!firstSnapshot.exists() || firstSnapshot.data()?.deleted === true || firstSnapshot.data()?.resourceType !== "checklist")) {
+      throw new Error("This checklist resource is no longer available in the shared project.");
+    }
 
     if (!firstSnapshot.exists()) {
-      // The first signed-in device seeds the account. Use the device with the
-      // most up-to-date local checklist when setting up cloud sync for the first time.
+      if (projectChecklist) throw new Error("The shared project checklist could not be found. It was not recreated.");
       await setDoc(reference, {
         items: data,
         name: activeWorkspaceId
           ? (workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist")
           : (personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME),
-        type: DEFAULT_CHECKLIST_TYPE,
-        updatedAt: serverTimestamp(),
-        schemaVersion: 1
+        type: DEFAULT_CHECKLIST_TYPE, updatedAt: serverTimestamp(), schemaVersion: 1
       });
-
       baseCloudItems = data.map(item => ({ ...item }));
       cloudReady = true;
-      setCloudStatus(activeWorkspaceId ? "Shared planner is ready" : "Cloud sync is on", activeWorkspaceId ? "This household checklist is shared with its members." : "Your personal cloud checklist is ready.", "Synced");
+      setCloudStatus(activeWorkspaceId ? "Legacy shared checklist is ready" : "Cloud sync is on", activeWorkspaceId ? "This older shared checklist remains available." : "Your personal cloud checklist is ready.", "Synced");
     } else {
-      const remoteItems = firstSnapshot.data().items;
-
+      const savedRecord = firstSnapshot.data();
+      const remoteItems = projectChecklist ? savedRecord.payload?.items : savedRecord.items;
       if (Array.isArray(remoteItems)) {
         applyingCloud = true;
         data = remoteItems.map(normalizeItem);
@@ -1793,13 +2424,9 @@ async function connectCloud(user) {
         render();
         applyingCloud = false;
       }
-
       cloudReady = true;
-      setCloudStatus(
-        "Cloud sync is on",
-        "Your checklist is loaded from your account and will update across signed-in devices.",
-        "Synced"
-      );
+      setCloudStatus(projectChecklist ? "Shared project is synced" : "Cloud sync is on",
+        projectChecklist ? "Checklist changes are shared with every member of this project." : "Your checklist is loaded and will update across signed-in devices.", "Synced");
     }
 
     cloudUnsubscribe = onSnapshot(
@@ -1809,9 +2436,26 @@ async function connectCloud(user) {
           void removeSharedChecklistFromAccount(activeWorkspaceId);
           return;
         }
+        if (activeSharedProjectId && (!snapshot.exists() || snapshot.data()?.deleted === true)) {
+          notify("This checklist was removed from the shared project.");
+          const project = projectStore.projects.find(entry => entry.sharedProjectId === activeSharedProjectId);
+          const nextChecklist = project?.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId !== activeSharedProjectChecklistId);
+          if (nextChecklist) {
+            void switchChecklist("project", nextChecklist.sourceId, activeSharedProjectId);
+          } else {
+            activeSharedProjectChecklistId = null;
+            activeSharedProjectId = null;
+            localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+            localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+            cloudReady = false;
+            void connectCloud(cloudUser);
+          }
+          return;
+        }
         if (!snapshot.exists()) return;
 
-        const remoteItems = snapshot.data().items;
+        const savedRecord = snapshot.data();
+        const remoteItems = activeSharedProjectId ? savedRecord.payload?.items : savedRecord.items;
         if (!Array.isArray(remoteItems)) return;
 
         const normalizedRemote = remoteItems.map(normalizeItem);
@@ -1862,24 +2506,37 @@ function queueCloudSave() {
     try {
       cloudWriteInFlight = true;
 
-      if (activeWorkspaceId) {
-        // Merge local edits against the latest server version in a transaction.
+      if (activeWorkspaceId || (activeSharedProjectId && activeSharedProjectChecklistId)) {
+        // Merge simultaneous edits before writing either legacy shared checklist
+        // records or a checklist resource contained in a shared project.
         const mergedItems = await runTransaction(db, async transaction => {
           const latest = await transaction.get(cloudDocument());
-          if (latest.exists() && latest.data().deleted === true) {
+          if (activeSharedProjectId && (!latest.exists() || latest.data()?.deleted === true || latest.data()?.resourceType !== "checklist")) {
+            throw new Error("This checklist is no longer available in the shared project.");
+          }
+          if (!activeSharedProjectId && latest.exists() && latest.data().deleted === true) {
             throw new Error("This shared checklist has been deleted by a household member.");
           }
-          const remoteItems = latest.exists() && Array.isArray(latest.data().items) ? latest.data().items.map(normalizeItem) : [];
+          const remoteItems = activeSharedProjectId
+            ? (Array.isArray(latest.data().payload?.items) ? latest.data().payload.items.map(normalizeItem) : [])
+            : (latest.exists() && Array.isArray(latest.data().items) ? latest.data().items.map(normalizeItem) : []);
           const merged = mergeItems(baseCloudItems || [], data, remoteItems);
-          transaction.set(cloudDocument(), {
-            items: merged,
-            name: activeWorkspaceId
-              ? (workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist")
-              : (personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME),
-            type: DEFAULT_CHECKLIST_TYPE,
-            updatedAt: serverTimestamp(),
-            schemaVersion: 1
-          });
+          if (activeSharedProjectId) {
+            const payload = latest.data().payload && typeof latest.data().payload === "object" ? latest.data().payload : {};
+            transaction.set(cloudDocument(), {
+              resourceType: "checklist",
+              title: String(latest.data().title || payload.name || "Checklist").slice(0, 120),
+              order: Number.isInteger(latest.data().order) ? latest.data().order : 0,
+              payload: { ...payload, items: merged },
+              updatedAt: serverTimestamp(), schemaVersion: 1
+            });
+          } else {
+            transaction.set(cloudDocument(), {
+              items: merged,
+              name: workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist",
+              type: DEFAULT_CHECKLIST_TYPE, updatedAt: serverTimestamp(), schemaVersion: 1
+            });
+          }
           return merged;
         });
         baseCloudItems = mergedItems.map(item => ({ ...item }));
@@ -1903,7 +2560,8 @@ function queueCloudSave() {
       pendingCloudItems = null;
 
       cloudSaveError = null;
-      setCloudStatus(activeWorkspaceId ? "Shared planner is synced" : "Cloud sync is on", activeWorkspaceId ? "Your changes are saved and visible to household members." : "Your changes are saved and available on your other devices.", "Synced");
+      setCloudStatus(activeSharedProjectId && activeSharedProjectChecklistId ? "Shared project is synced" : activeWorkspaceId ? "Legacy shared checklist is synced" : "Cloud sync is on",
+        activeSharedProjectId && activeSharedProjectChecklistId ? "Your changes are saved and visible to every project member." : activeWorkspaceId ? "Your changes are shared with household members." : "Your changes are saved and available on your other devices.", "Synced");
     } catch (error) {
       cloudSaveError = error;
       setCloudStatus(
@@ -2738,8 +3396,8 @@ $("toggleProjectSidebar").onclick = () => {
 $("projectSidebarBackdrop").onclick = closeProjectSidebarOnMobile;
 
 $("deleteChecklistBtn").onclick = async () => {
-  const kind = activeWorkspaceId ? "shared" : "personal";
-  const id = activeWorkspaceId || activePersonalChecklistId || activeLocalChecklistId;
+  const kind = activeSharedProjectId && activeSharedProjectChecklistId ? "project" : activeWorkspaceId ? "shared" : "personal";
+  const id = activeSharedProjectChecklistId || activeWorkspaceId || activePersonalChecklistId || activeLocalChecklistId;
   if (!id) return;
 
   try {
@@ -2789,15 +3447,32 @@ $("joinWorkspaceBtn").onclick = async () => {
   try {
     await waitForCloudSave();
     const id = await acceptInvite(db, cloudUser, token);
-    const household = await getDoc(doc(db, "households", id));
-    await saveWorkspaceEntry(cloudUser, id, household.exists() ? household.data().name : "Shared checklist");
-    activeWorkspaceId = id;
-    localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+    const [household, projectSnapshot] = await Promise.all([
+      getDoc(doc(db, "households", id)), getDoc(sharedProjectRef(db, id))
+    ]);
+    if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
+      const projectName = projectSnapshot.data().name || "Shared project";
+      await saveWorkspaceEntry(cloudUser, id, projectName, "project");
+      activeWorkspaceId = null;
+      activeSharedProjectId = id;
+      activeSharedProjectChecklistId = null;
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+      localStorage.setItem("apartmentMovingActiveSharedProjectId", id);
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    } else {
+      await saveWorkspaceEntry(cloudUser, id, household.exists() ? household.data().name : "Shared checklist");
+      activeWorkspaceId = id;
+      activeSharedProjectId = null;
+      activeSharedProjectChecklistId = null;
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    }
     $("inviteLink").value = "";
     history.replaceState(null, "", location.pathname + location.search);
     updateWorkspaceControls();
     await connectCloud(cloudUser);
-    notify("Shared household checklist joined.");
+    notify(projectSnapshot.exists() ? "Shared project joined." : "Legacy shared checklist joined.");
   } catch (error) { setCloudStatus("Could not join shared planner", error.message, "Not joined"); }
 };
 
@@ -2965,10 +3640,26 @@ if (PREVIEW_MODE) {
           }
 
           const id = await acceptInvite(db, user, inviteMatch[1]);
-          const household = await getDoc(doc(db, "households", id));
-          await saveWorkspaceEntry(user, id, household.exists() ? household.data().name : "Shared checklist");
-          activeWorkspaceId = id;
-          localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+          const [household, projectSnapshot] = await Promise.all([
+            getDoc(doc(db, "households", id)), getDoc(sharedProjectRef(db, id))
+          ]);
+          if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
+            await saveWorkspaceEntry(user, id, projectSnapshot.data().name || "Shared project", "project");
+            activeWorkspaceId = null;
+            activeSharedProjectId = id;
+            activeSharedProjectChecklistId = null;
+            localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+            localStorage.setItem("apartmentMovingActiveSharedProjectId", id);
+            localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+          } else {
+            await saveWorkspaceEntry(user, id, household.exists() ? household.data().name : "Shared checklist");
+            activeWorkspaceId = id;
+            activeSharedProjectId = null;
+            activeSharedProjectChecklistId = null;
+            localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+            localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+            localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+          }
           history.replaceState(null, "", location.pathname + location.search);
           updateWorkspaceControls();
         } catch (error) {

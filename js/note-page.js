@@ -5,22 +5,30 @@ import {
   doc,
   getDoc,
   setDoc,
+  runTransaction,
   onSnapshot,
   onAuthStateChanged,
   serverTimestamp
 } from "./firebase.js";
 
+import { sharedProjectResourceRef } from "./workspaces.js";
+
 import {
   normalizeProjectNotebook,
+  mergeProjectNotebook,
   loadLocalProjectNotebook,
-  saveLocalProjectNotebook
+  saveLocalProjectNotebook,
+  removeLocalProjectNotebook
 } from "./notes.js";
 
 const $ = id => document.getElementById(id);
+$("notePageTitle").disabled = true;
+$("notePageContent").disabled = true;
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project") || "";
 const notebookId = params.get("notebook") || "";
 const pageId = params.get("page") || "";
+const sharedPage = params.get("shared") === "1";
 
 let signedInUser = null;
 let notebook = null;
@@ -29,6 +37,9 @@ let unsubscribe = null;
 let pendingSaves = 0;
 let saveQueue = Promise.resolve();
 let loaded = false;
+let sharedProjectId = null;
+let sharedNotebookDeleted = false;
+let baseNotebook = null;
 
 function setStatus(message, isError = false) {
   $("noteSaveState").textContent = message;
@@ -60,7 +71,24 @@ function renderNotebook() {
 }
 
 async function loadNotebook(user) {
-  signedInUser = PREVIEW_MODE ? null : user;
+  const nextUser = PREVIEW_MODE ? null : user;
+  if (signedInUser?.uid !== nextUser?.uid) {
+    loaded = false;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
+    if (unsubscribe) unsubscribe();
+    unsubscribe = null;
+    notebook = null;
+    baseNotebook = null;
+    sharedProjectId = null;
+    sharedNotebookDeleted = false;
+    $("notePageTitle").value = "";
+    $("notePageContent").value = "";
+    $("notePageTitle").disabled = true;
+    $("notePageContent").disabled = true;
+    setStatus("Checking notebook access…");
+  }
+  signedInUser = nextUser;
   if (!projectId || !notebookId) {
     setStatus("This notebook link is incomplete.", true);
     return;
@@ -68,8 +96,18 @@ async function loadNotebook(user) {
 
   try {
     if (signedInUser) {
-      const snapshot = await getDoc(notebookRef(signedInUser.uid));
-      if (snapshot.exists()) {
+      if (sharedPage) sharedProjectId = projectId;
+      const reference = sharedProjectId
+        ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
+        : notebookRef(signedInUser.uid);
+      const snapshot = await getDoc(reference);
+      if (sharedProjectId) {
+        if (!snapshot.exists() || snapshot.data()?.deleted === true || snapshot.data()?.resourceType !== "notes") {
+          throw new Error("This notebook is no longer available in the shared project.");
+        }
+        notebook = normalizeProjectNotebook(snapshot.data().payload || {}, notebookId);
+        baseNotebook = normalizeProjectNotebook(notebook, notebookId);
+      } else if (snapshot.exists()) {
         notebook = normalizeProjectNotebook(snapshot.data(), notebookId);
       } else {
         notebook = normalizeProjectNotebook({ id: notebookId, title: "New notebook" }, notebookId);
@@ -77,16 +115,57 @@ async function loadNotebook(user) {
       }
 
       if (unsubscribe) unsubscribe();
-      unsubscribe = onSnapshot(notebookRef(signedInUser.uid), snapshotUpdate => {
-        if (!snapshotUpdate.exists() || pendingSaves > 0) return;
-        const incoming = normalizeProjectNotebook(snapshotUpdate.data(), notebookId);
+      unsubscribe = onSnapshot(reference, snapshotUpdate => {
+        if (!snapshotUpdate.exists()) {
+          if (sharedProjectId) {
+            sharedNotebookDeleted = true;
+            if (saveTimer) clearTimeout(saveTimer);
+            saveTimer = null;
+            removeLocalProjectNotebook(notebookId);
+            loaded = false;
+            $("notePageTitle").disabled = true;
+            $("notePageContent").disabled = true;
+            setStatus("This notebook or shared project is no longer available.", true);
+          }
+          return;
+        }
+        if (sharedProjectId && snapshotUpdate.data()?.deleted === true) {
+          sharedNotebookDeleted = true;
+          if (saveTimer) clearTimeout(saveTimer);
+          saveTimer = null;
+          removeLocalProjectNotebook(notebookId);
+          loaded = false;
+          $("notePageTitle").disabled = true;
+          $("notePageContent").disabled = true;
+          setStatus("This notebook was deleted from the shared project.", true);
+          return;
+        }
+        if (pendingSaves > 0 || saveTimer) return;
+        const incomingData = sharedProjectId ? snapshotUpdate.data()?.payload : snapshotUpdate.data();
+        if (!incomingData) return;
+        const incoming = normalizeProjectNotebook(incomingData, notebookId);
         const titleFocused = document.activeElement === $("notePageTitle");
         const contentFocused = document.activeElement === $("notePageContent");
         if (titleFocused || contentFocused) return;
         notebook = incoming;
+        if (sharedProjectId) baseNotebook = normalizeProjectNotebook(incoming, notebookId);
         renderNotebook();
-      }, error => setStatus("Cloud sync unavailable: " + error.message, true));
+      }, error => {
+        if (sharedProjectId && error?.code === "permission-denied") {
+          loaded = false;
+          notebook = null;
+          baseNotebook = null;
+          $("notePageTitle").value = "";
+          $("notePageContent").value = "";
+          $("notePageTitle").disabled = true;
+          $("notePageContent").disabled = true;
+          setStatus("Shared project access could not be verified. The editor is locked; reload to retry.", true);
+          return;
+        }
+        setStatus("Cloud sync unavailable: " + error.message, true);
+      });
     } else {
+      if (sharedPage) throw new Error("Sign in with an account that belongs to this shared project.");
       notebook = loadLocalProjectNotebook(notebookId);
       if (!notebook) {
         setStatus("This notebook is not saved in this browser. Sign in on the main site to sync cloud notebooks.", true);
@@ -97,12 +176,17 @@ async function loadNotebook(user) {
     renderNotebook();
     loaded = true;
   } catch (error) {
+    if (!notebook) {
+      $("notePageTitle").disabled = true;
+      $("notePageContent").disabled = true;
+    }
     setStatus("Could not load this notebook: " + error.message, true);
   }
 }
 
 async function saveNotebook() {
   if (!notebook) return;
+  if (sharedNotebookDeleted) throw new Error("This notebook was deleted from the shared project.");
   notebook.updatedAt = Date.now();
   const snapshot = normalizeProjectNotebook(JSON.parse(JSON.stringify(notebook)), notebookId);
   const ownerUid = signedInUser?.uid || null;
@@ -116,14 +200,46 @@ async function saveNotebook() {
   // Serialize whole-notebook writes so an older blur save cannot finish after
   // a newer edit and replace it with stale content.
   pendingSaves += 1;
-  const write = saveQueue.catch(() => {}).then(() => setDoc(
-    notebookRef(ownerUid),
-    { ...snapshot, updatedAt: serverTimestamp() }
-  ));
+  const reference = sharedProjectId
+    ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
+    : notebookRef(ownerUid);
+  const write = saveQueue.catch(() => {}).then(async () => {
+    if (auth.currentUser?.uid !== ownerUid || signedInUser?.uid !== ownerUid) {
+      throw new Error("The signed-in account changed before this notebook save could finish.");
+    }
+    if (!sharedProjectId) {
+      await setDoc(reference, { ...snapshot, updatedAt: serverTimestamp() });
+      return snapshot;
+    }
+    if (!baseNotebook) {
+      throw new Error("The original shared notebook version is unavailable. Copy your unsaved text before reloading.");
+    }
+    return runTransaction(db, async transaction => {
+      const latest = await transaction.get(reference);
+      if (!latest.exists() || latest.data()?.deleted === true || latest.data()?.resourceType !== "notes") {
+        throw new Error("This shared notebook is no longer available. Your local edits were not uploaded.");
+      }
+      const latestData = latest.data();
+      const merged = mergeProjectNotebook(baseNotebook, snapshot, latestData.payload || {});
+      transaction.set(reference, {
+        resourceType: "notes",
+        title: merged.title,
+        order: Number.isInteger(latestData.order) ? latestData.order : 0,
+        payload: merged,
+        updatedAt: serverTimestamp(),
+        schemaVersion: 1
+      });
+      return merged;
+    });
+  });
   saveQueue = write;
   try {
-    await write;
-    setStatus("Saved to your account");
+    const saved = await write;
+    saveLocalProjectNotebook(saved, ownerUid);
+    if (auth.currentUser?.uid !== ownerUid || signedInUser?.uid !== ownerUid) return;
+    notebook = saved;
+    if (sharedProjectId) baseNotebook = normalizeProjectNotebook(saved, notebookId);
+    setStatus(sharedProjectId ? "Saved to shared project" : "Saved to your account");
   } finally {
     pendingSaves = Math.max(0, pendingSaves - 1);
   }

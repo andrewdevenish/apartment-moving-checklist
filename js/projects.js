@@ -1,9 +1,10 @@
 /*
  * Project containers and extensible tool references.
  *
- * Projects organize existing feature records; they do not own or duplicate
- * checklist/task/note content. Each resource reference records its feature
- * type, source ID, and source scope so future tools can be added independently.
+ * Private projects organize existing feature records through references.
+ * Shared projects store complete typed resource records under a project-level
+ * membership boundary. Each private reference records its feature type, source
+ * ID, and source scope so future tools can use the same sharing contract.
  */
 
 export const PROJECTS_STORAGE_KEY = "apartmentMovingProjects.v1";
@@ -21,8 +22,8 @@ export const PROJECT_RESOURCE_TYPES = Object.freeze({
 });
 
 /**
- * Registry for project-level tool types. Only checklists are enabled in the
- * interface today; future types can be enabled when their own data modules exist.
+ * Registry for project-level tool types. Checklists and notebooks are enabled;
+ * future tools remain disabled until their data modules and copy adapters exist.
  */
 export const PROJECT_TOOL_REGISTRY = Object.freeze({
   [PROJECT_RESOURCE_TYPES.CHECKLIST]: Object.freeze({ label: "Checklists", enabled: true }),
@@ -146,6 +147,8 @@ export function normalizeProjectStore(saved, checklistEntries = [], activeResour
           createdAt: project.createdAt || Date.now(),
           updatedAt: project.updatedAt || Date.now(),
           collapsed: Boolean(project.collapsed),
+          sharedProjectId: typeof project.sharedProjectId === "string" ? project.sharedProjectId : null,
+          ownerUid: typeof project.ownerUid === "string" ? project.ownerUid : null,
           resources: Array.isArray(project.resources)
             ? project.resources
                 .filter(resource =>
@@ -159,6 +162,7 @@ export function normalizeProjectStore(saved, checklistEntries = [], activeResour
                   sourceId: resource.sourceId,
                   sourceKind: String(resource.sourceKind || "personal").toLowerCase(),
                   title: String(resource.title || "").slice(0, 120),
+                  order: Number.isInteger(resource.order) && resource.order >= 0 ? resource.order : 0,
                   createdAt: resource.createdAt || Date.now()
                 }))
             : []
@@ -182,7 +186,8 @@ export function normalizeProjectStore(saved, checklistEntries = [], activeResour
     );
   }
 
-  let activeProjectId = projects.some(project => project.id === saved?.activeProjectId)
+  // Shared projects may be attached from the membership index after this private index loads.
+  let activeProjectId = typeof saved?.activeProjectId === "string"
     ? saved.activeProjectId
     : projects[0].id;
 
