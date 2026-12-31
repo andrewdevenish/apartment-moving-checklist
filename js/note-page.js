@@ -26,7 +26,8 @@ let signedInUser = null;
 let notebook = null;
 let saveTimer = null;
 let unsubscribe = null;
-let isSaving = false;
+let pendingSaves = 0;
+let saveQueue = Promise.resolve();
 let loaded = false;
 
 function setStatus(message, isError = false) {
@@ -77,7 +78,7 @@ async function loadNotebook(user) {
 
       if (unsubscribe) unsubscribe();
       unsubscribe = onSnapshot(notebookRef(signedInUser.uid), snapshotUpdate => {
-        if (!snapshotUpdate.exists() || isSaving) return;
+        if (!snapshotUpdate.exists() || pendingSaves > 0) return;
         const incoming = normalizeProjectNotebook(snapshotUpdate.data(), notebookId);
         const titleFocused = document.activeElement === $("notePageTitle");
         const contentFocused = document.activeElement === $("notePageContent");
@@ -103,22 +104,28 @@ async function loadNotebook(user) {
 async function saveNotebook() {
   if (!notebook) return;
   notebook.updatedAt = Date.now();
-  saveLocalProjectNotebook(notebook, signedInUser?.uid || null);
+  const snapshot = normalizeProjectNotebook(JSON.parse(JSON.stringify(notebook)), notebookId);
+  const ownerUid = signedInUser?.uid || null;
+  saveLocalProjectNotebook(snapshot, ownerUid);
 
-  if (!signedInUser) {
+  if (!ownerUid) {
     setStatus("Saved in this browser");
     return;
   }
 
-  isSaving = true;
+  // Serialize whole-notebook writes so an older blur save cannot finish after
+  // a newer edit and replace it with stale content.
+  pendingSaves += 1;
+  const write = saveQueue.catch(() => {}).then(() => setDoc(
+    notebookRef(ownerUid),
+    { ...snapshot, updatedAt: serverTimestamp() }
+  ));
+  saveQueue = write;
   try {
-    await setDoc(notebookRef(signedInUser.uid), {
-      ...notebook,
-      updatedAt: serverTimestamp()
-    });
+    await write;
     setStatus("Saved to your account");
   } finally {
-    isSaving = false;
+    pendingSaves = Math.max(0, pendingSaves - 1);
   }
 }
 
