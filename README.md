@@ -69,23 +69,36 @@ type is `moving`; its registry and browser collection helpers live in
 `js/checklists.js`. New personal checklists are initialized from the same
 generic starter list shown to new users.
 
-Projects are a separate organizational layer. The account-private
-`users/{userId}/workspaces/projects` document (or browser key
-`apartmentMovingProjects.v1` when signed out) stores project names, ordering,
-collapsed state, and typed references to tools inside each project. The current
-tool types are `checklist` and `notes`. Checklist references point to existing
-personal or shared checklist documents rather than copying their items. A notes
-reference points to an independent notebook record. Each project can contain up
-to three notebooks, and each notebook can contain up to ten pages. Notebook
-content is stored separately from checklist records: signed-in users use one
-private workspace document per notebook, while signed-out users use the browser
-storage key `apartmentMovingNotes.v1`. The standalone `note.html` page can be
-opened in the current tab or popped out into a separate browser window.
+Projects are the primary collaboration boundary. Private projects are indexed in
+`users/{userId}/workspaces/projects` (or the browser key
+`apartmentMovingProjects.v1` when signed out). A private project contains typed
+references to existing resource records; its checklists and notebooks remain
+private unless the owner chooses **Share project**. Sharing creates a separate
+shared project copy and leaves the source project and source records unchanged.
 
-Project organization is private to each account. A shared checklist remains
-shared with its household members, but each member can group that checklist
-under their own projects. Deleting a project moves its resource references to
-another project and does not delete the referenced checklist data.
+A shared project's membership and metadata are stored under
+`households/{projectId}` and `households/{projectId}/project/current`. Every
+complete tool record is stored as a typed document under
+`households/{projectId}/resources/{resourceId}` with a `resourceType`, title,
+and complete `payload`. All of those records inherit the same project-member
+read/write boundary. Inviting someone to a project shares the project, not a
+single checklist. Project invitations are single-use, expire after seven days,
+and support up to ten members including the owner. A project supports up to
+three notebooks, and each notebook supports up to ten pages.
+
+Checklists and notebooks in a shared project are collaboratively editable by
+all members, including checklist items, costs, notes, and notebook pages. The
+standalone `note.html` page uses the same shared resource when it is opened from
+a shared project. Older shared-checklist records remain supported for existing
+accounts, but new sharing is initiated from the project in the sidebar.
+
+Future tools must use the shared project resource contract: store the complete
+tool record in `households/{projectId}/resources/{resourceId}`, identify it with
+a stable `resourceType`, and keep all collaboration behind project membership.
+Do not create separate feature-specific invitation or sharing systems. When a
+private project is copied to a shared project, each resource type must also
+provide a safe complete-content copy adapter; if a resource type has no adapter,
+sharing must stop rather than silently omit that resource.
 
 ## Development notes
 
