@@ -2168,7 +2168,6 @@ function renderItem(item, canReorder, firstInCategory, lastInCategory) {
 
 /** Rebuild the filtered, sorted, grouped checklist from the current item data. */
 function render() {
-
   const categories = [...new Set(data.map(item => item.cat))]
     .sort((first, second) => first.localeCompare(second));
 
