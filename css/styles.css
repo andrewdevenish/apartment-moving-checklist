@@ -1739,6 +1739,41 @@ dialog::backdrop {
   font-size:9px;
   font-weight:750;
 }
+/* Compact summary tray shown beneath the currently selected checklist. */
+.project-checklist-summary {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:7px;
+  margin:0 5px 7px 28px;
+  padding:8px 9px;
+  border:1px solid rgba(162,226,255,.2);
+  border-radius:8px;
+  background:rgba(3,15,31,.42);
+}
+.project-checklist-stat {
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+}
+.project-checklist-stat + .project-checklist-stat {
+  padding-left:9px;
+  border-left:1px solid rgba(162,226,255,.16);
+}
+.project-checklist-stat-value {
+  color:#fff;
+  font-size:15px;
+  font-weight:800;
+  line-height:1.1;
+  font-variant-numeric:tabular-nums;
+}
+.project-checklist-stat-label {
+  color:#a9bfd8;
+  font-size:9px;
+  font-weight:700;
+  letter-spacing:.035em;
+  text-transform:uppercase;
+}
 .project-resource-close {
   width:24px;
   height:27px;
