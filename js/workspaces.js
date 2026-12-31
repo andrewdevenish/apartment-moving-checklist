@@ -304,13 +304,15 @@ export async function createSharedProject(db, user, name, resources = []) {
 
 /** Read a shared project and its typed resource records for an authorized member. */
 export async function loadSharedProject(db, projectId) {
-  const [projectSnapshot, resourcesSnapshot] = await Promise.all([
-    getDoc(sharedProjectRef(db, projectId)),
-    getDocs(sharedProjectResourcesRef(db, projectId))
-  ]);
-  if (!projectSnapshot.exists() || projectSnapshot.data()?.deleted === true) return null;
-  return { ...projectSnapshot.data(), id: projectId,
-    resources: resourcesSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() }))
+  const projectSnapshot = await getDoc(sharedProjectRef(db, projectId));
+  if (!projectSnapshot.exists()) return null;
+  const project = projectSnapshot.data();
+  if (project?.deleted === true) return { ...project, id: projectId, deleted: true, resources: [] };
+  const resourcesSnapshot = await getDocs(sharedProjectResourcesRef(db, projectId));
+  return { ...project, id: projectId,
+    resources: resourcesSnapshot.docs
+      .filter(snapshot => snapshot.data()?.deleted !== true)
+      .map(snapshot => ({ id: snapshot.id, ...snapshot.data() }))
   };
 }
 
