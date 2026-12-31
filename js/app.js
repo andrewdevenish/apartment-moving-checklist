@@ -321,7 +321,7 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
     let remoteMissing = false;
     if (cloudUser && sharedProjectId) {
       const snapshot = await getDoc(sharedProjectResourceRef(db, sharedProjectId, notebookId));
-      if (snapshot.exists()) saved = snapshot.data()?.payload || null;
+      if (snapshot.exists() && snapshot.data()?.deleted !== true) saved = snapshot.data()?.payload || null;
       else remoteMissing = true;
     } else if (cloudUser) {
       const snapshot = await getDoc(projectNotebookRef(cloudUser.uid, notebookId));
@@ -339,6 +339,13 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
       if (!notebookSubscriptions.has(notebookId)) {
         const unsubscribe = onSnapshot(sharedProjectResourceRef(db, sharedProjectId, notebookId), snapshot => {
           if (!snapshot.exists() || cloudUser?.uid !== owner) return;
+          if (snapshot.data()?.deleted === true) {
+            notebookCache.delete(notebookId);
+            if (selectedNote?.notebookId === notebookId) selectedNote = null;
+            notify("This notebook was deleted from the shared project.");
+            renderWorkspaceTabs();
+            return;
+          }
           const editor = $("projectList")?.querySelector(".project-notes-editor");
           if (editor && editor.contains(document.activeElement)) return;
           notebookCache.set(notebookId, normalizeProjectNotebook(snapshot.data()?.payload || {}, notebookId));
