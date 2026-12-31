@@ -137,10 +137,11 @@ Project invitations are accepted only while the project is active. Membership cr
   `users/{userId}/workspaces/personal-checklists`; closed/open state is stored
   in `users/{userId}/workspaces/closed-tabs`. The older shared index remains
   separate. These documents contain metadata, not checklist item content.
-- **Signed in — shared:** checklist items remain in
-  `households/{householdId}/checklist/current` and are available to that
-  household's members. Removing a shared tab only removes it from the current
-  user's index; it does not delete data for other members.
+- **Signed in — legacy shared checklist:** older checklist-sharing records
+  remain at `households/{householdId}/checklist/current` for compatibility.
+  New collaboration uses the shared project and resource paths described above.
+  Removing a legacy shared tab only removes it from the current user's index;
+  it does not delete data for other household members.
 - **Public GitHub repository:** the repository contains application source,
   generic starter checklist content, and public Firebase web-app configuration.
   It does not contain users' personal checklist documents or browser storage.
