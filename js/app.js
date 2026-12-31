@@ -844,7 +844,8 @@ function renderWorkspaceTabs() {
       button.onclick = () => void moveProjectNotebook(button.dataset.projectId, button.dataset.moveProjectNotebook);
     });
     projectList.querySelectorAll("[data-delete-project-notebook]").forEach(button => {
-      button.onclick = () => void deleteProjectNotebook(button.dataset.projectId, button.dataset.deleteProjectNotebook);
+      button.onclick = () => void deleteProjectNotebook(button.dataset.projectId, button.dataset.deleteProjectNotebook)
+        .catch(error => notify("Could not delete notebook: " + error.message));
     });
 
     const editor = projectList.querySelector(".project-notes-editor");
@@ -1438,6 +1439,11 @@ async function deleteProjectNotebook(projectId, notebookId) {
   const unsubscribe = notebookSubscriptions.get(notebookId);
   if (unsubscribe) unsubscribe();
   notebookSubscriptions.delete(notebookId);
+  // Let any already-started save finish before deleting the cloud document,
+  // so a late write cannot recreate a notebook after the user deletes it.
+  const pendingWrite = notebookWritePromises.get(notebookId);
+  if (pendingWrite) await pendingWrite.catch(() => {});
+  notebookWritePromises.delete(notebookId);
   notebookCache.delete(notebookId);
   removeLocalProjectNotebook(notebookId);
   removeProjectResource(projectStore, {
