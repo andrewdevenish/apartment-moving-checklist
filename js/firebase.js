@@ -15,6 +15,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   linkWithPopup,
+  linkWithCredential,
   signOut,
   sendPasswordResetEmail,
   unlink,
@@ -33,7 +34,9 @@ import {
   deleteDoc,
   onSnapshot,
   runTransaction,
-  serverTimestamp
+  serverTimestamp,
+  increment,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 // Vercel preview deployments are isolated sandboxes; GitHub Pages is production.
@@ -62,6 +65,7 @@ export {
   GoogleAuthProvider,
   signInWithPopup,
   linkWithPopup,
+  linkWithCredential,
   signOut,
   sendPasswordResetEmail,
   unlink,
@@ -77,5 +81,7 @@ export {
   deleteDoc,
   onSnapshot,
   runTransaction,
-  serverTimestamp
+  serverTimestamp,
+  increment,
+  writeBatch
 };
