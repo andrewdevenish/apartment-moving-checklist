@@ -242,6 +242,49 @@ function clearNotebookSubscriptions() {
   notebookSubscriptions.clear();
 }
 
+function clearSharedProjectSubscriptions() {
+  for (const unsubscribe of sharedProjectSubscriptions.values()) unsubscribe();
+  sharedProjectSubscriptions.clear();
+}
+
+function projectResourceFromSnapshot(snapshot) {
+  const resource = snapshot.data() || {};
+  return {
+    id: `${resource.resourceType || "unknown"}:project:${snapshot.id}`,
+    type: resource.resourceType || "unknown",
+    sourceId: snapshot.id, sourceKind: "project",
+    title: String(resource.title || resource.payload?.name || snapshot.id).slice(0, 120),
+    createdAt: Date.now()
+  };
+}
+
+/** Follow shared project metadata and its typed resource collection in real time. */
+function subscribeToSharedProject(projectId, ownerUid) {
+  if (sharedProjectSubscriptions.has(`${projectId}:metadata`)) return;
+  const metadataUnsubscribe = onSnapshot(sharedProjectRef(db, projectId), snapshot => {
+    if (cloudUser?.uid !== ownerUid) return;
+    const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+    if (!project) return;
+    if (!snapshot.exists() || snapshot.data()?.deleted === true) {
+      void removeSharedProjectFromAccount(projectId);
+      return;
+    }
+    project.name = String(snapshot.data().name || project.name).slice(0, 60);
+    project.ownerUid = snapshot.data().ownerUid || project.ownerUid;
+    renderWorkspaceTabs();
+  }, () => notify("Shared project details could not be synchronized."));
+  const resourcesUnsubscribe = onSnapshot(sharedProjectResourcesRef(db, projectId), snapshot => {
+    if (cloudUser?.uid !== ownerUid) return;
+    const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+    if (!project) return;
+    project.resources = snapshot.docs.map(projectResourceFromSnapshot);
+    renderWorkspaceTabs();
+  }, () => notify("Shared project resources could not be synchronized."));
+  sharedProjectSubscriptions.set(`${projectId}:metadata`, metadataUnsubscribe);
+  sharedProjectSubscriptions.set(`${projectId}:resources`, resourcesUnsubscribe);
+}
+
+
 /** Load a notebook only when the user opens it, then listen for edits from other tabs/devices. */
 /** Load a notebook from its containing project, whether private or shared. */
 async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
