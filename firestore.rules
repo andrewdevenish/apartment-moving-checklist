@@ -18,7 +18,6 @@ service cloud.firestore {
         && accountActive(request.auth.uid)
         && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
     }
-    // Shared projects are the authorization boundary for every feature resource.
     function isActiveSharedProject(projectId) {
       return isHouseholdMember(projectId)
         && exists(/databases/$(database)/documents/households/$(projectId)/project/current)
@@ -200,8 +199,7 @@ service cloud.firestore {
           );
       }
 
-      // Project metadata is owner-managed; resource records are collaboratively
-      // readable/writable by every active project member.
+      // A shared project is the access boundary for its complete resource collection.
       match /project/{documentId} {
         allow read: if documentId == 'current' && isActiveSharedProject(householdId);
 
@@ -229,7 +227,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'updatedAt', 'deleted', 'deletedAt'
           ])
-          && (!("deleted" in request.resource.data) || request.resource.data.deleted == true);
+          && (!('deleted' in request.resource.data) || request.resource.data.deleted == true);
 
         allow delete: if false;
       }
@@ -238,7 +236,9 @@ service cloud.firestore {
         allow read: if isActiveSharedProject(householdId);
 
         allow create, update: if isActiveSharedProject(householdId)
-          && resourceId.matches('^[A-Za-z0-9_-]{1,128}
+          && resourceId.size() > 0
+          && resourceId.size() <= 128
+          && resourceId.matches('^[A-Za-z0-9_-]+
         allow read: if isHouseholdMember(householdId)
           || (
             signedIn()
