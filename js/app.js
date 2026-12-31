@@ -1637,21 +1637,8 @@ async function deleteProject(projectId) {
     const isOwner = project.ownerUid === cloudUser?.uid;
     if (!isOwner) {
       if (!confirm(`Leave "${project.name}"? You will lose access to its checklists, notebooks, and all other project resources. Other members will keep the project.`)) return;
-      try {
-        const membershipReference = memberRef(db, sharedId, cloudUser.uid);
-        await runTransaction(db, async transaction => {
-          const householdReference = doc(db, "households", sharedId);
-          const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
-          if (!membership.exists()) return;
-          if (membership.data().role !== "member") throw new Error("Only project members can leave this way.");
-          if (household.exists() && Number.isInteger(household.data().memberCount)) {
-            transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
-          }
-          transaction.delete(membershipReference);
-        });
-        await removeSharedProjectFromAccount(sharedId);
-        notify(`You left "${project.name}".`);
-      } catch (error) { notify("Could not leave the shared project: " + error.message); }
+      await removeSharedProjectFromAccount(sharedId);
+      notify(`You left "${project.name}".`);
       return;
     }
 
