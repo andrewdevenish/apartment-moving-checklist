@@ -69,7 +69,24 @@ function renderNotebook() {
 }
 
 async function loadNotebook(user) {
-  signedInUser = PREVIEW_MODE ? null : user;
+  const nextUser = PREVIEW_MODE ? null : user;
+  if (signedInUser?.uid !== nextUser?.uid) {
+    loaded = false;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
+    if (unsubscribe) unsubscribe();
+    unsubscribe = null;
+    notebook = null;
+    baseNotebook = null;
+    sharedProjectId = null;
+    sharedNotebookDeleted = false;
+    $("notePageTitle").value = "";
+    $("notePageContent").value = "";
+    $("notePageTitle").disabled = true;
+    $("notePageContent").disabled = true;
+    setStatus("Checking notebook access…");
+  }
+  signedInUser = nextUser;
   if (!projectId || !notebookId) {
     setStatus("This notebook link is incomplete.", true);
     return;
@@ -134,9 +151,13 @@ async function loadNotebook(user) {
       }, error => {
         if (sharedProjectId && error?.code === "permission-denied") {
           loaded = false;
+          notebook = null;
+          baseNotebook = null;
+          $("notePageTitle").value = "";
+          $("notePageContent").value = "";
           $("notePageTitle").disabled = true;
           $("notePageContent").disabled = true;
-          setStatus("Shared project access could not be verified. Your browser copy is retained; reload to retry.", true);
+          setStatus("Shared project access could not be verified. The editor is locked; reload to retry.", true);
           return;
         }
         setStatus("Cloud sync unavailable: " + error.message, true);
