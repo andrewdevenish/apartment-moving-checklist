@@ -181,6 +181,7 @@ let notebookCacheOwner = null;
 const notebookLoadPromises = new Map();
 const notebookSubscriptions = new Map();
 const notebookSaveTimers = new Map();
+const notebookWritePromises = new Map();
 
 /** Per-user index containing shared checklist names and IDs only. */
 function workspaceIndexRef(uid) {
@@ -288,12 +289,23 @@ async function saveProjectNotebook(notebookId) {
   const notebook = notebookCache.get(notebookId);
   if (!notebook) return;
   notebook.updatedAt = Date.now();
-  saveLocalProjectNotebook(notebook);
-  if (cloudUser) {
-    await setDoc(projectNotebookRef(cloudUser.uid, notebookId), {
-      ...notebook,
-      updatedAt: serverTimestamp()
-    });
+  const snapshot = normalizeProjectNotebook(JSON.parse(JSON.stringify(notebook)), notebookId);
+  saveLocalProjectNotebook(snapshot);
+  const ownerUid = cloudUser?.uid || null;
+  if (!ownerUid) return;
+
+  // Keep writes for this notebook in order if a page switch happens while a
+  // previous auto-save is still in flight.
+  const previousWrite = notebookWritePromises.get(notebookId) || Promise.resolve();
+  const write = previousWrite.catch(() => {}).then(() => setDoc(
+    projectNotebookRef(ownerUid, notebookId),
+    { ...snapshot, updatedAt: serverTimestamp() }
+  ));
+  notebookWritePromises.set(notebookId, write);
+  try {
+    await write;
+  } finally {
+    if (notebookWritePromises.get(notebookId) === write) notebookWritePromises.delete(notebookId);
   }
 }
 
@@ -327,16 +339,17 @@ function queueNotebookSave(notebookId, statusElement) {
 }
 
 /** Save immediately when leaving the editor, including before opening a pop-out. */
-function flushNotebookSave(notebookId, statusElement) {
+async function flushNotebookSave(notebookId, statusElement) {
   const timer = notebookSaveTimers.get(notebookId);
-  if (!timer) return;
-  clearTimeout(timer);
+  if (timer) clearTimeout(timer);
   notebookSaveTimers.delete(notebookId);
-  void saveProjectNotebook(notebookId).then(() => {
+  try {
+    await saveProjectNotebook(notebookId);
     if (statusElement.isConnected) statusElement.textContent = cloudUser ? "Saved to account" : "Saved in browser";
-  }).catch(error => {
+  } catch (error) {
     if (statusElement.isConnected) statusElement.textContent = "Save failed: " + error.message;
-  });
+    throw error;
+  }
 }
 
 /** Make the project containing a selected checklist the active project. */
@@ -836,16 +849,31 @@ function renderWorkspaceTabs() {
       contentInput.addEventListener("input", updatePage);
       titleInput.addEventListener("blur", () => flushNotebookSave(notebookId, saveState));
       contentInput.addEventListener("blur", () => flushNotebookSave(notebookId, saveState));
-      editor.querySelector("[data-open-note-page]").onclick = () => {
+      editor.querySelector("[data-open-note-page]").onclick = async () => {
         const page = notebookCache.get(notebookId)?.pages.find(entry => entry.id === pageId);
-        if (page) location.href = makeNotePageUrl(editor.closest("[data-project-id]")?.dataset.projectId || selectedNote.projectId, notebookId, page.id);
+        const projectId = editor.closest("[data-project-id]")?.dataset.projectId || selectedNote?.projectId;
+        if (!page || !projectId) return;
+        try {
+          await flushNotebookSave(notebookId, saveState);
+          location.href = makeNotePageUrl(projectId, notebookId, page.id);
+        } catch (error) {
+          notify("The note could not be saved before opening the page: " + error.message);
+        }
       };
       editor.querySelector("[data-popout-note-page]").onclick = () => {
         const projectId = selectedNote?.projectId;
         const page = notebookCache.get(notebookId)?.pages.find(entry => entry.id === pageId);
         if (!projectId || !page) return;
-        const popup = window.open(makeNotePageUrl(projectId, notebookId, page.id), "_blank", "popup=yes,width=900,height=760,resizable=yes,scrollbars=yes");
-        if (!popup) notify("Your browser blocked the pop-out window. Allow pop-ups for this site and try again.");
+        // Open a blank popup synchronously within the click, then load the note
+        // after the latest sidebar changes have reached Firestore.
+        const popup = window.open("about:blank", "_blank", "popup=yes,width=900,height=760,resizable=yes,scrollbars=yes");
+        if (!popup) return notify("Your browser blocked the pop-out window. Allow pop-ups for this site and try again.");
+        void flushNotebookSave(notebookId, saveState).then(() => {
+          popup.location.href = makeNotePageUrl(projectId, notebookId, page.id);
+        }).catch(error => {
+          popup.close();
+          notify("The note could not be saved before opening the pop-out: " + error.message);
+        });
       };
     }
 
