@@ -356,6 +356,7 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
           if (!snapshot.exists() || cloudUser?.uid !== owner) return;
           if (snapshot.data()?.deleted === true) {
             notebookCache.delete(notebookId);
+            notebookBaseSnapshots.delete(notebookId);
             if (selectedNote?.notebookId === notebookId) selectedNote = null;
             notify("This notebook was deleted from the shared project.");
             renderWorkspaceTabs();
@@ -1630,6 +1631,24 @@ async function removeSharedProjectFromAccount(projectId) {
       });
     }
 
+    const departingProject = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+    const departingNotebookIds = (departingProject?.resources || [])
+      .filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES)
+      .map(resource => resource.sourceId);
+    for (const notebookId of departingNotebookIds) {
+      clearTimeout(notebookSaveTimers.get(notebookId));
+      notebookSaveTimers.delete(notebookId);
+      const pendingWrite = notebookWritePromises.get(notebookId);
+      if (pendingWrite) await pendingWrite.catch(() => {});
+      notebookWritePromises.delete(notebookId);
+      const unsubscribe = notebookSubscriptions.get(notebookId);
+      if (unsubscribe) unsubscribe();
+      notebookSubscriptions.delete(notebookId);
+      notebookCache.delete(notebookId);
+      notebookBaseSnapshots.delete(notebookId);
+      removeLocalProjectNotebook(notebookId);
+      if (selectedNote?.notebookId === notebookId) selectedNote = null;
+    }
     unsubscribeSharedProject(projectId);
     projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
     workspaceEntries = workspaceEntries.filter(entry => entry.id !== projectId);
