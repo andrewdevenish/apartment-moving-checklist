@@ -682,11 +682,11 @@ function renderWorkspaceTabs() {
                 ${isActive ? `
                   <div class="project-checklist-summary" aria-label="Selected checklist contents">
                     <div class="project-checklist-stat">
-                      <span class="project-checklist-stat-value" data-checklist-category-count>0</span>
+                      <span class="project-checklist-stat-value" data-checklist-category-count>${new Set(data.map(item => String(item?.cat || "").trim().toLocaleLowerCase()).filter(Boolean)).size}</span>
                       <span class="project-checklist-stat-label">Categories</span>
                     </div>
                     <div class="project-checklist-stat">
-                      <span class="project-checklist-stat-value" data-checklist-item-count>0</span>
+                      <span class="project-checklist-stat-value" data-checklist-item-count>${data.length}</span>
                       <span class="project-checklist-stat-label">Total items</span>
                     </div>
                   </div>
@@ -2168,13 +2168,6 @@ function renderItem(item, canReorder, firstInCategory, lastInCategory) {
 
 /** Rebuild the filtered, sorted, grouped checklist from the current item data. */
 function render() {
-  // Keep the selected checklist summary in sync with checklist edits.
-  const projectList = $("projectList");
-  const categoryCount = new Set(
-    data.map(item => String(item?.cat || "").trim().toLocaleLowerCase()).filter(Boolean)
-  ).size;
-  projectList?.querySelector("[data-checklist-category-count]")?.replaceChildren(String(categoryCount));
-  projectList?.querySelector("[data-checklist-item-count]")?.replaceChildren(String(data.length));
 
   const categories = [...new Set(data.map(item => item.cat))]
     .sort((first, second) => first.localeCompare(second));
