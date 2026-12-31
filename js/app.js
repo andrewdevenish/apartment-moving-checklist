@@ -729,6 +729,10 @@ async function loadWorkspaceEntries(user) {
   }
   projectStore.projects = projectStore.projects.filter(project => !project.sharedProjectId).concat(sharedProjects);
   activeProjectId = projectStore.activeProjectId;
+  if (!projectStore.projects.some(project => project.id === activeProjectId)) {
+    activeProjectId = projectStore.projects.find(project => !project.sharedProjectId)?.id || projectStore.projects[0]?.id || null;
+    projectStore.activeProjectId = activeProjectId;
+  }
 
   if (activeSharedProjectId && sharedProjects.some(project => project.sharedProjectId === activeSharedProjectId)) {
     const selectedProject = sharedProjects.find(project => project.sharedProjectId === activeSharedProjectId);
@@ -1515,20 +1519,23 @@ async function removeSharedProjectFromAccount(projectId) {
     unsubscribeSharedProject(projectId);
     projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
     workspaceEntries = workspaceEntries.filter(entry => entry.id !== projectId);
-    if (activeSharedProjectId === projectId) {
+    const wasSelectedProject = activeProjectId === projectId;
+    const wasActiveSharedChecklist = activeSharedProjectId === projectId;
+    if (wasActiveSharedChecklist) {
       activeSharedProjectId = null;
       activeSharedProjectChecklistId = null;
       localStorage.removeItem("apartmentMovingActiveSharedProjectId");
       localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
-      const fallbackProject = projectStore.projects.find(entry => !entry.sharedProjectId) || projectStore.projects[0];
-      activeProjectId = fallbackProject?.id || null;
-      projectStore.activeProjectId = activeProjectId;
       if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
       cloudReady = false;
     }
+    if (wasSelectedProject || wasActiveSharedChecklist) {
+      activeProjectId = projectStore.projects.find(entry => !entry.sharedProjectId)?.id || projectStore.projects[0]?.id || null;
+      projectStore.activeProjectId = activeProjectId;
+    }
     await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
     await saveProjectIndex();
-    if (!activeSharedProjectId) await connectCloud(cloudUser);
+    if (wasActiveSharedChecklist) await connectCloud(cloudUser);
     else renderWorkspaceTabs();
   } finally {
     sharedProjectRemovalsInProgress.delete(projectId);
