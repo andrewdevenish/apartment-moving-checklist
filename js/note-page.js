@@ -144,17 +144,24 @@ function queueSave() {
 $("notePageTitle").addEventListener("input", queueSave);
 $("notePageContent").addEventListener("input", queueSave);
 
-window.addEventListener("beforeunload", () => {
-  if (saveTimer && notebook) {
-    clearTimeout(saveTimer);
-    const page = activePage();
-    if (page) {
-      page.title = $("notePageTitle").value.trim().slice(0, 80) || "Untitled page";
-      page.content = $("notePageContent").value.slice(0, 20000);
-    }
-    saveLocalProjectNotebook(notebook);
-    // The normal debounce handles cloud writes; local storage is always current.
+function flushPageSave() {
+  if (!notebook || !loaded) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  const page = activePage();
+  if (page) {
+    page.title = $("notePageTitle").value.trim().slice(0, 80) || "Untitled page";
+    page.content = $("notePageContent").value.slice(0, 20000);
+    page.updatedAt = Date.now();
   }
+  saveLocalProjectNotebook(notebook);
+  void saveNotebook().catch(error => setStatus("Could not save: " + error.message, true));
+}
+
+$("notePageTitle").addEventListener("blur", flushPageSave);
+$("notePageContent").addEventListener("blur", flushPageSave);
+window.addEventListener("pagehide", () => {
+  flushPageSave();
   if (unsubscribe) unsubscribe();
 });
 
