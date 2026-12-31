@@ -212,6 +212,7 @@ service cloud.firestore {
         allow create: if documentId == 'current'
           && isHouseholdMember(householdId)
           && request.auth.uid == request.resource.data.ownerUid
+          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 60
@@ -233,7 +234,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'updatedAt', 'deleted', 'deletedAt'
           ])
-          && (!('deleted' in request.resource.data) || request.resource.data.deleted == true);
+          && (!('deleted' in request.resource.data) || (request.resource.data.deleted == true && request.resource.data.deletedAt is timestamp));
 
         allow delete: if false;
       }
@@ -241,12 +242,14 @@ service cloud.firestore {
       match /resources/{resourceId} {
         allow read: if isActiveSharedProject(householdId);
 
+        // Any typed tool may store its complete project data here. Membership
+        // is the shared authorization boundary; resource types do not own invites.
         allow create: if isActiveSharedProject(householdId)
           && resourceId.size() > 0
           && resourceId.size() <= 128
-          && request.resource.data.resourceType in [
-            'checklist', 'notes', 'tasks', 'calendar', 'budget', 'files'
-          ]
+          && request.resource.data.resourceType is string
+          && request.resource.data.resourceType.size() > 0
+          && request.resource.data.resourceType.size() <= 40
           && request.resource.data.title is string
           && request.resource.data.title.size() <= 120
           && request.resource.data.payload is map
@@ -263,9 +266,9 @@ service cloud.firestore {
           && (
             (
               !('deleted' in request.resource.data)
-              && request.resource.data.resourceType in [
-                'checklist', 'notes', 'tasks', 'calendar', 'budget', 'files'
-              ]
+              && request.resource.data.resourceType is string
+              && request.resource.data.resourceType.size() > 0
+              && request.resource.data.resourceType.size() <= 40
               && request.resource.data.title is string
               && request.resource.data.title.size() <= 120
               && request.resource.data.payload is map
