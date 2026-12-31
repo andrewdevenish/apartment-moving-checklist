@@ -114,7 +114,7 @@ sharing must stop rather than silently omit that resource.
 
 The app opens with a general-purpose moving checklist for new visitors. Existing saved personal checklists are preserved and are never replaced by the public starter list. The app supports separate personal checklists and optional shared household checklists. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
 
-Shared checklist writes use Firestore transactions and a three-way item/field merge. Concurrent edits to different items or fields are combined. If both people change the same field, the latest server value wins. The legacy personal checklist path remains unchanged. Each user's shared-tab index is stored at `users/{userId}/workspaces/index`; it contains shared checklist IDs and display names only. Personal checklist metadata and closed-tab state use separate private documents so older clients cannot overwrite the new tab data. Household checklist data remains in each household's own checklist document.
+Older shared-checklist records remain supported for existing users and continue to use Firestore transactions with a three-way item/field merge. New sharing uses the shared-project resource collection described above. Each user's project invitation index is stored at `users/{userId}/workspaces/index`; it contains shared project IDs and display names only. Personal checklist metadata and closed-tab state remain in separate private documents so older clients cannot overwrite new tab data.
 
 ### Firestore security rules
 
