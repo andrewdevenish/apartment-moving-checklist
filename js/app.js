@@ -266,6 +266,7 @@ function projectResourceFromSnapshot(snapshot) {
     type: resource.resourceType || "unknown",
     sourceId: snapshot.id, sourceKind: "project",
     title: String(resource.title || resource.payload?.name || snapshot.id).slice(0, 120),
+    order: Number.isInteger(resource.order) ? resource.order : 0,
     createdAt: Date.now()
   };
 }
@@ -292,7 +293,8 @@ function subscribeToSharedProject(projectId, ownerUid) {
     if (cloudUser?.uid !== ownerUid) return;
     const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
     if (!project) return;
-    project.resources = snapshot.docs.map(projectResourceFromSnapshot).filter(Boolean);
+    project.resources = snapshot.docs.map(projectResourceFromSnapshot).filter(Boolean)
+      .sort((first, second) => Number(first.order ?? 0) - Number(second.order ?? 0));
     renderWorkspaceTabs();
   }, () => notify("Shared project resources could not be synchronized."));
   sharedProjectSubscriptions.set(`${projectId}:metadata`, metadataUnsubscribe);
