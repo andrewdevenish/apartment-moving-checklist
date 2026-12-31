@@ -684,6 +684,7 @@ async function loadWorkspaceEntries(user) {
   projectStore = normalizeProjectStore(savedProjectIndex, availableChecklistEntries, activeProjectResource);
   const previousSharedProjects = Array.isArray(savedProjectIndex?.projects) ? savedProjectIndex.projects : [];
   const deletedSharedProjectIds = [];
+  const inaccessibleSharedProjectIds = [];
   const sharedProjects = (await Promise.all(workspaceEntries.filter(entry => entry.type === "project").map(async entry => {
     try {
       const remote = await loadSharedProject(db, entry.id);
@@ -702,12 +703,14 @@ async function loadWorkspaceEntries(user) {
         }))
       };
     } catch (error) {
-      notify("A shared project could not be loaded. Check that the latest Firestore rules have been published.");
+      if (error?.code === "permission-denied") inaccessibleSharedProjectIds.push(entry.id);
+      else notify("A shared project could not be loaded. Check your connection and try again.");
       return null;
     }
   }))).filter(Boolean);
-  if (deletedSharedProjectIds.length) {
-    for (const projectId of deletedSharedProjectIds) {
+  const unavailableSharedProjectIds = [...new Set([...deletedSharedProjectIds, ...inaccessibleSharedProjectIds])];
+  if (unavailableSharedProjectIds.length) {
+    for (const projectId of unavailableSharedProjectIds) {
       const membershipReference = memberRef(db, projectId, user.uid);
       try {
         await runTransaction(db, async transaction => {
@@ -721,7 +724,7 @@ async function loadWorkspaceEntries(user) {
         });
       } catch (error) { notify("A deleted project membership could not be cleaned up."); }
     }
-    workspaceEntries = workspaceEntries.filter(entry => !deletedSharedProjectIds.includes(entry.id));
+    workspaceEntries = workspaceEntries.filter(entry => !unavailableSharedProjectIds.includes(entry.id));
     await saveAccountIndex(user, { workspaces: workspaceEntries });
   }
   projectStore.projects = projectStore.projects.filter(project => !project.sharedProjectId).concat(sharedProjects);
@@ -1172,7 +1175,7 @@ function renderWorkspaceTabs() {
 
 /** Update the account panel to describe the active personal or shared resource. */
 function updateWorkspaceControls() {
-  const sharedProject = projectStore.projects.find(project => project.sharedProjectId === activeSharedProjectId);
+  const sharedProject = projectStore.projects.find(project => project.sharedProjectId && (project.sharedProjectId === activeSharedProjectId || project.id === activeProjectId));
   const legacyShared = Boolean(activeWorkspaceId);
   const current = legacyShared
     ? workspaceEntries.find(entry => entry.id === activeWorkspaceId)
