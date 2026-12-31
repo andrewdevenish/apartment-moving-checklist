@@ -731,6 +731,11 @@ async function loadWorkspaceEntries(user) {
       activeSharedProjectChecklistId = selectedProject.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)?.sourceId || null;
       if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
     }
+    if (!activeSharedProjectChecklistId) {
+      activeSharedProjectId = null;
+      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    }
   } else if (activeSharedProjectId) {
     activeSharedProjectId = null;
     activeSharedProjectChecklistId = null;
