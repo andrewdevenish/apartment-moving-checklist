@@ -26,7 +26,10 @@ service cloud.firestore {
     }
 
     function isSharedProjectOwner(projectId) {
-      return isActiveSharedProject(projectId)
+      return signedIn()
+        && accountActive(request.auth.uid)
+        && exists(/databases/$(database)/documents/households/$(projectId)/members/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/households/$(projectId)/project/current)
         && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.ownerUid == request.auth.uid;
     }
 
@@ -240,7 +243,8 @@ service cloud.firestore {
       }
 
       match /resources/{resourceId} {
-        allow read: if isActiveSharedProject(householdId);
+        // Members can read while active; after project closure, only the owner can read for cleanup.
+        allow read: if isActiveSharedProject(householdId) || isSharedProjectOwner(householdId);
 
         // Any typed tool may store its complete project data here. Membership
         // is the shared authorization boundary; resource types do not own invites.
