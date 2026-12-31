@@ -153,7 +153,7 @@ function flushPageSave() {
     page.content = $("notePageContent").value.slice(0, 20000);
     page.updatedAt = Date.now();
   }
-  saveLocalProjectNotebook(notebook);
+  saveLocalProjectNotebook(notebook, signedInUser?.uid || null);
   void saveNotebook().catch(error => setStatus("Could not save: " + error.message, true));
 }
 
