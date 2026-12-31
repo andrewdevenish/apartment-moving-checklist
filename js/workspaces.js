@@ -291,7 +291,7 @@ export async function createSharedProject(db, user, name, resources = []) {
             });
           }
           const oldCount = Number.isInteger(household.data().memberCount) ? household.data().memberCount : 1;
-          transaction.update(householdReference, { ownerUid: null, name: "Deleted shared checklist", memberCount: Math.max(0, oldCount - (membership.exists() ? 1 : 0)) });
+          transaction.update(householdReference, { ownerUid: null, name: "Deleted shared checklist", memberCount: Math.max(0, oldCount - 1) });
         }
         if (membership.exists()) transaction.delete(membershipReference);
       });
