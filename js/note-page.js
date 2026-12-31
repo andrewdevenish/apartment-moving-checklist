@@ -71,8 +71,7 @@ async function loadNotebook(user) {
       if (snapshot.exists()) {
         notebook = normalizeProjectNotebook(snapshot.data(), notebookId);
       } else {
-        notebook = loadLocalProjectNotebook(notebookId) ||
-          normalizeProjectNotebook({ id: notebookId, title: "New notebook" }, notebookId);
+        notebook = normalizeProjectNotebook({ id: notebookId, title: "New notebook" }, notebookId);
         await saveNotebook();
       }
 
@@ -104,7 +103,7 @@ async function loadNotebook(user) {
 async function saveNotebook() {
   if (!notebook) return;
   notebook.updatedAt = Date.now();
-  saveLocalProjectNotebook(notebook);
+  saveLocalProjectNotebook(notebook, signedInUser?.uid || null);
 
   if (!signedInUser) {
     setStatus("Saved in this browser");
@@ -132,7 +131,7 @@ function queueSave() {
   page.content = $("notePageContent").value.slice(0, 20000);
   page.updatedAt = Date.now();
   notebook.updatedAt = Date.now();
-  saveLocalProjectNotebook(notebook);
+  saveLocalProjectNotebook(notebook, signedInUser?.uid || null);
   setStatus("Saving…");
 
   clearTimeout(saveTimer);
