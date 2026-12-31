@@ -1069,8 +1069,8 @@ function renderWorkspaceTabs() {
   if (list) {
     list.innerHTML = closedEntries.length
       ? closedEntries.map(entry => {
-          const kindLabel = entry.kind === "shared" ? "Shared checklist" : "Personal checklist";
-          const removeLabel = entry.kind === "shared" ? "Permanently delete for everyone" : "Permanently delete";
+          const kindLabel = entry.kind === "project" ? "Shared project checklist" : entry.kind === "shared" ? "Legacy shared checklist" : "Personal checklist";
+          const removeLabel = entry.kind === "project" ? "Delete for project members" : entry.kind === "shared" ? "Permanently delete for everyone" : "Permanently delete";
           return `
             <div class="closed-checklist-row">
               <div class="closed-checklist-name">
@@ -1103,11 +1103,16 @@ function renderWorkspaceTabs() {
       if (!cloudUser) {
         updateStats(entry.items);
       } else {
-        const reference = entry.kind === "shared"
-          ? checklistRef(db, entry.id)
-          : doc(db, "users", cloudUser.uid, "checklist", entry.id);
+        const reference = entry.kind === "project"
+          ? sharedProjectResourceRef(db, entry.projectId, entry.id)
+          : entry.kind === "shared"
+            ? checklistRef(db, entry.id)
+            : doc(db, "users", cloudUser.uid, "checklist", entry.id);
         getDoc(reference)
-          .then(snapshot => updateStats(snapshot.exists() ? snapshot.data().items : []))
+          .then(snapshot => {
+            const items = entry.kind === "project" ? snapshot.data()?.payload?.items : snapshot.data()?.items;
+            updateStats(snapshot.exists() ? items : []);
+          })
           .catch(() => { stats.textContent = "Checklist details unavailable"; });
       }
     });
@@ -1265,7 +1270,8 @@ async function reopenChecklist(kind, id) {
   }
 
   renderWorkspaceTabs();
-  await switchChecklist(kind, id);
+  const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
+  await switchChecklist(kind, id, entry?.projectId || null);
 }
 
 /** Create a new personal checklist seeded from the public starter list. */
@@ -1883,6 +1889,31 @@ async function removeSharedChecklistFromAccount(id) {
 async function permanentlyDeleteChecklist(kind, id) {
   const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
   if (!entry) return;
+
+  if (kind === "project") {
+    const project = projectStore.projects.find(entry => entry.sharedProjectId === getChecklistEntries().find(item => item.kind === "project" && item.id === id)?.projectId);
+    if (!project || !cloudUser) return;
+    if (!confirm(`Delete "${entry.name}" from "${project.name}" for every project member? This cannot be undone.`)) return;
+    await waitForCloudSave();
+    await deleteDoc(sharedProjectResourceRef(db, project.sharedProjectId, id));
+    project.resources = project.resources.filter(resource => !(resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId === id));
+    closedTabIds.delete(checklistTabKey("project", id));
+    await saveClosedTabIds(cloudUser);
+    const wasActive = activeSharedProjectId === project.sharedProjectId && activeSharedProjectChecklistId === id;
+    if (wasActive) {
+      if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+      const nextChecklist = project.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST);
+      activeSharedProjectChecklistId = nextChecklist?.sourceId || null;
+      if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+      else localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+      cloudReady = false;
+      await connectCloud(cloudUser);
+    } else {
+      renderWorkspaceTabs();
+    }
+    notify(`"${entry.name}" was deleted from the shared project.`);
+    return;
+  }
 
   if (kind === "shared") {
     const confirmed = window.confirm(
