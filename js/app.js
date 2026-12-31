@@ -423,6 +423,9 @@ async function saveProjectNotebook(notebookId) {
   );
   const previousWrite = notebookWritePromises.get(notebookId) || Promise.resolve();
   const write = previousWrite.catch(() => {}).then(async () => {
+    if (cloudUser?.uid !== ownerUid) {
+      throw new Error("The signed-in account changed before this notebook save could finish.");
+    }
     if (!sharedProjectId) {
       await setDoc(reference, { ...snapshot, updatedAt: serverTimestamp() });
       return snapshot;
@@ -460,11 +463,12 @@ async function saveProjectNotebook(notebookId) {
   notebookWritePromises.set(notebookId, write);
   try {
     const saved = await write;
+    saveLocalProjectNotebook(saved, ownerUid);
+    if (cloudUser?.uid !== ownerUid) return;
     if (sharedProjectId) {
       notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(saved, notebookId));
       notebookCache.set(notebookId, saved);
     }
-    saveLocalProjectNotebook(saved, ownerUid);
   } finally {
     if (notebookWritePromises.get(notebookId) === write) notebookWritePromises.delete(notebookId);
   }
