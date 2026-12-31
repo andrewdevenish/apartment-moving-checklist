@@ -268,29 +268,34 @@ export async function createSharedProject(db, user, name, resources = []) {
     });
     return id;
   } catch (error) {
-    // Remove any partial resources and tombstone the container before reporting failure.
+    // Close the project first. The resource rules allow permanent cleanup only
+    // after this tombstone, while the owner membership still exists.
     try {
-      const projectSnapshot = await getDoc(sharedProjectRef(db, id));
+      const projectReference = sharedProjectRef(db, id);
+      const projectSnapshot = await getDoc(projectReference);
       if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
-        const resourcesSnapshot = await getDocs(sharedProjectResourcesRef(db, id));
-        for (let offset = 0; offset < resourcesSnapshot.docs.length; offset += 400) {
-          const batch = writeBatch(db);
-          for (const resource of resourcesSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
-          await batch.commit();
+        if (projectSnapshot.data()?.ownerUid !== user.uid) {
+          throw new Error("The incomplete project owner could not be verified.");
         }
+        await setDoc(projectReference, {
+          ...projectSnapshot.data(), deleted: true,
+          deletedAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+      }
+      const resourcesSnapshot = await getDocs(sharedProjectResourcesRef(db, id));
+      for (let offset = 0; offset < resourcesSnapshot.docs.length; offset += 400) {
+        const batch = writeBatch(db);
+        for (const resource of resourcesSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+        await batch.commit();
       }
       await runTransaction(db, async transaction => {
-        const projectReference = sharedProjectRef(db, id);
         const checklistReference = checklistRef(db, id);
         const householdReference = householdRef(db, id);
         const membershipReference = memberRef(db, id, user.uid);
-        const [project, checklist, household, membership] = await Promise.all([
-          transaction.get(projectReference), transaction.get(checklistReference),
-          transaction.get(householdReference), transaction.get(membershipReference)
+        const [checklist, household, membership] = await Promise.all([
+          transaction.get(checklistReference), transaction.get(householdReference),
+          transaction.get(membershipReference)
         ]);
-        if (project.exists() && project.data()?.deleted !== true) {
-          transaction.update(projectReference, { deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-        }
         if (household.exists() && household.data().ownerUid === user.uid) {
           if (!checklist.exists() || checklist.data()?.deleted !== true) {
             transaction.set(checklistReference, {
@@ -299,12 +304,13 @@ export async function createSharedProject(db, user, name, resources = []) {
             });
           }
           const oldCount = Number.isInteger(household.data().memberCount) ? household.data().memberCount : 1;
-          transaction.update(householdReference, { ownerUid: null, name: "Deleted shared checklist", memberCount: Math.max(0, oldCount - 1) });
+          transaction.update(householdReference, { ownerUid: null, name: "Deleted shared checklist", memberCount: Math.max(0, oldCount - (membership.exists() ? 1 : 0)) });
         }
         if (membership.exists()) transaction.delete(membershipReference);
       });
     } catch (cleanupError) {
-      // Preserve the original failure; an orphaned tombstone is still inaccessible without membership.
+      // Preserve the original failure. A tombstoned container remains inaccessible
+      // to members and the owner can retry cleanup without reopening it.
     }
     throw error;
   }
