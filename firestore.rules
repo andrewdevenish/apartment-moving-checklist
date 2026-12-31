@@ -186,6 +186,7 @@ service cloud.firestore {
                   (!('workspaceType' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
                     || get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceType != 'project')
                   && get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.type != 'project-container'
+                  && !exists(/databases/$(database)/documents/households/$(householdId)/project/current)
                   && (
                     !('deleted' in get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data)
                     || get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
@@ -398,6 +399,7 @@ service cloud.firestore {
             (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType != 'project')
             && isHouseholdMember(request.resource.data.workspaceId)
             && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.type != 'project-container'
+            && !exists(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/project/current)
             && (
               !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
               || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
