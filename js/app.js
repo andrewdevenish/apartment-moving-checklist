@@ -780,8 +780,14 @@ async function loadWorkspaceEntries(user) {
         }))
       };
     } catch (error) {
-      // A failed read does not prove membership was revoked. Keep a placeholder
-      // in the private index and retry on the next load instead of removing access.
+      // Verify membership separately. A failed project/resource read does not
+      // prove revocation; retain the project unless the membership is confirmed absent.
+      try {
+        const membership = await getDoc(memberRef(db, entry.id, user.uid));
+        if (!membership.exists()) { deletedSharedProjectIds.push(entry.id); return null; }
+      } catch (membershipError) {
+        // If membership cannot be checked, preserve the local index and retry later.
+      }
       const previous = previousSharedProjects.find(project => project.sharedProjectId === entry.id);
       notify("Project data is temporarily unavailable. The project remains in your account; reload to retry.");
       return {
