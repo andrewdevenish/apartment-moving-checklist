@@ -25,6 +25,11 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.deleted != true;
     }
 
+    function isSharedProjectOwner(projectId) {
+      return isActiveSharedProject(projectId)
+        && get(/databases/$(database)/documents/households/$(projectId)/project/current).data.ownerUid == request.auth.uid;
+    }
+
     match /users/{userId}/account/{documentId} {
       // The deleted marker is intentionally readable after account cleanup so
       // a retry can finish Auth deletion without repeating data cleanup.
