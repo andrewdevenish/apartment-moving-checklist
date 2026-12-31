@@ -58,6 +58,9 @@ function requestPasswordForDeletion() {
 function clearLocalChecklistData() {
   const keys = [
     "apartmentMovingChecklists.v1",
+    "apartmentMovingNotes.v1",
+    "apartmentMovingProjects.v1",
+    "apartmentMovingProjectsSidebarCollapsed.v1",
     "apartmentMovingActiveChecklistId.v1",
     "apartmentMovingSharedWorkspaceId",
     "apartmentMoveMaster.v5",
