@@ -315,6 +315,7 @@ function queueNotebookSave(notebookId, statusElement) {
   clearTimeout(notebookSaveTimers.get(notebookId));
   statusElement.textContent = "Saving…";
   const timer = setTimeout(async () => {
+    notebookSaveTimers.delete(notebookId);
     try {
       await saveProjectNotebook(notebookId);
       if (statusElement.isConnected) statusElement.textContent = cloudUser ? "Saved to account" : "Saved in browser";
@@ -323,6 +324,19 @@ function queueNotebookSave(notebookId, statusElement) {
     }
   }, 550);
   notebookSaveTimers.set(notebookId, timer);
+}
+
+/** Save immediately when leaving the editor, including before opening a pop-out. */
+function flushNotebookSave(notebookId, statusElement) {
+  const timer = notebookSaveTimers.get(notebookId);
+  if (!timer) return;
+  clearTimeout(timer);
+  notebookSaveTimers.delete(notebookId);
+  void saveProjectNotebook(notebookId).then(() => {
+    if (statusElement.isConnected) statusElement.textContent = cloudUser ? "Saved to account" : "Saved in browser";
+  }).catch(error => {
+    if (statusElement.isConnected) statusElement.textContent = "Save failed: " + error.message;
+  });
 }
 
 /** Make the project containing a selected checklist the active project. */
@@ -358,6 +372,13 @@ window.addEventListener("storage", event => {
   notebookCache.set(selectedNote.notebookId, updated);
   if (!$("projectList")?.querySelector(".project-notes-editor")?.contains(document.activeElement)) {
     renderWorkspaceTabs();
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  for (const [notebookId, timer] of notebookSaveTimers) {
+    clearTimeout(timer);
+    void saveProjectNotebook(notebookId);
   }
 });
 
@@ -813,6 +834,8 @@ function renderWorkspaceTabs() {
       };
       titleInput.addEventListener("input", updatePage);
       contentInput.addEventListener("input", updatePage);
+      titleInput.addEventListener("blur", () => flushNotebookSave(notebookId, saveState));
+      contentInput.addEventListener("blur", () => flushNotebookSave(notebookId, saveState));
       editor.querySelector("[data-open-note-page]").onclick = () => {
         const page = notebookCache.get(notebookId)?.pages.find(entry => entry.id === pageId);
         if (page) location.href = makeNotePageUrl(editor.closest("[data-project-id]")?.dataset.projectId || selectedNote.projectId, notebookId, page.id);
