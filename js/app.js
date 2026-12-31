@@ -910,7 +910,7 @@ function renderWorkspaceTabs() {
                 </button>
                 <div class="project-notebook-actions">
                   <button type="button" data-rename-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Rename notebook" title="Rename notebook">✎</button>
-                  <button type="button" data-move-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Move notebook to another project" title="Move notebook">⇢</button>
+                  <button type="button" data-move-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Move notebook to another project" title="${project.sharedProjectId ? "Shared notebooks stay inside their project" : "Move notebook"}" ${project.sharedProjectId ? "disabled" : ""}>⇢</button>
                   <button type="button" data-delete-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Delete notebook" title="Delete notebook">×</button>
                 </div>
               </div>
@@ -940,8 +940,8 @@ function renderWorkspaceTabs() {
             </button>
             <div class="project-nav-actions">
               ${project.sharedProjectId
-                ? '<button type="button" data-copy-project-invite="${escapeHtml(project.sharedProjectId)}" aria-label="Invite someone to ${escapeHtml(project.name)}" title="Copy project invitation">↗</button>'
-                : '<button type="button" data-share-project="${escapeHtml(project.id)}" aria-label="Share ${escapeHtml(project.name)}" title="Share project">⇧</button>'}
+                ? `<button type="button" data-copy-project-invite="${escapeHtml(project.sharedProjectId)}" aria-label="Invite someone to ${escapeHtml(project.name)}" title="Copy project invitation">↗</button>`
+                : `<button type="button" data-share-project="${escapeHtml(project.id)}" aria-label="Share ${escapeHtml(project.name)}" title="Share project">⇧</button>`}
               <button type="button" data-add-project-checklist="${escapeHtml(project.id)}" aria-label="Add checklist to ${escapeHtml(project.name)}" title="Add checklist">＋</button>
               <button type="button" data-rename-project="${escapeHtml(project.id)}" aria-label="Rename ${escapeHtml(project.name)}" title="Rename project">✎</button>
               <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="${project.sharedProjectId && project.ownerUid !== cloudUser?.uid ? "Leave" : "Delete"} ${escapeHtml(project.name)}" title="${project.sharedProjectId && project.ownerUid !== cloudUser?.uid ? "Leave shared project" : "Delete project"}">🗑</button>
@@ -2318,7 +2318,7 @@ function queueCloudSave() {
         // records or a checklist resource contained in a shared project.
         const mergedItems = await runTransaction(db, async transaction => {
           const latest = await transaction.get(cloudDocument());
-              if (activeSharedProjectId && (!latest.exists() || latest.data()?.deleted === true || latest.data()?.resourceType !== "checklist")) {
+          if (activeSharedProjectId && (!latest.exists() || latest.data()?.deleted === true || latest.data()?.resourceType !== "checklist")) {
             throw new Error("This checklist is no longer available in the shared project.");
           }
           if (!activeSharedProjectId && latest.exists() && latest.data().deleted === true) {
@@ -2366,8 +2366,8 @@ function queueCloudSave() {
       pendingCloudItems = null;
 
       cloudSaveError = null;
-      setCloudStatus(activeSharedProjectId ? "Shared project is synced" : activeWorkspaceId ? "Legacy shared checklist is synced" : "Cloud sync is on",
-        activeSharedProjectId ? "Your changes are saved and visible to every project member." : activeWorkspaceId ? "Your changes are shared with household members." : "Your changes are saved and available on your other devices.", "Synced");
+      setCloudStatus(activeSharedProjectId && activeSharedProjectChecklistId ? "Shared project is synced" : activeWorkspaceId ? "Legacy shared checklist is synced" : "Cloud sync is on",
+        activeSharedProjectId && activeSharedProjectChecklistId ? "Your changes are saved and visible to every project member." : activeWorkspaceId ? "Your changes are shared with household members." : "Your changes are saved and available on your other devices.", "Synced");
     } catch (error) {
       cloudSaveError = error;
       setCloudStatus(
