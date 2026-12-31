@@ -277,6 +277,9 @@ function subscribeToSharedProject(projectId, ownerUid) {
     const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
     if (!project) return;
     if (!snapshot.exists() || snapshot.data()?.deleted === true) {
+      // The owner performs the final resource cleanup after tombstoning. Other
+      // members can remove their membership immediately because access is revoked.
+      if (snapshot.exists() && snapshot.data()?.ownerUid === ownerUid) return;
       void removeSharedProjectFromAccount(projectId);
       return;
     }
@@ -1505,15 +1508,19 @@ async function removeSharedProjectFromAccount(projectId) {
   try {
     const membershipReference = memberRef(db, projectId, cloudUser.uid);
     try {
-      await runTransaction(db, async transaction => {
-        const householdReference = doc(db, "households", projectId);
-        const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
-        if (!membership.exists()) return;
-        if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
-          transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
-        }
-        transaction.delete(membershipReference);
-      });
+      const existingMembership = await getDoc(membershipReference);
+      if (existingMembership.exists()) {
+        await runTransaction(db, async transaction => {
+          const membership = await transaction.get(membershipReference);
+          if (!membership.exists()) return;
+          const householdReference = doc(db, "households", projectId);
+          const household = await transaction.get(householdReference);
+          if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+            transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+          }
+          transaction.delete(membershipReference);
+        });
+      }
     } catch (error) { notify("Project membership cleanup could not finish."); }
 
     unsubscribeSharedProject(projectId);
@@ -1646,13 +1653,24 @@ async function deleteProject(projectId) {
     try {
       await waitForCloudSave();
       await flushPendingNotebookSaves();
+      const projectReference = sharedProjectRef(db, sharedId);
+      const currentProject = await getDoc(projectReference);
+      if (!currentProject.exists() || currentProject.data()?.ownerUid !== cloudUser.uid) {
+        throw new Error("Project ownership could not be verified. Nothing was deleted.");
+      }
+      if (currentProject.data()?.deleted !== true) {
+        await setDoc(projectReference, {
+          ...currentProject.data(), deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+      }
+      // Closing the project first prevents members from creating or editing
+      // resources while its owner removes the stored resource documents.
       const resourceSnapshot = await getDocs(sharedProjectResourcesRef(db, sharedId));
       for (let offset = 0; offset < resourceSnapshot.docs.length; offset += 400) {
         const batch = writeBatch(db);
         for (const resource of resourceSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
         await batch.commit();
       }
-      const projectReference = sharedProjectRef(db, sharedId);
       const householdReference = doc(db, "households", sharedId);
       const membershipReference = memberRef(db, sharedId, cloudUser.uid);
       const compatibilityChecklistReference = checklistRef(db, sharedId);
@@ -1661,11 +1679,12 @@ async function deleteProject(projectId) {
           transaction.get(projectReference), transaction.get(householdReference),
           transaction.get(membershipReference), transaction.get(compatibilityChecklistReference)
         ]);
-        if (!projectSnapshot.exists() || projectSnapshot.data()?.deleted === true) return;
+        if (!projectSnapshot.exists() || projectSnapshot.data()?.ownerUid !== cloudUser.uid || projectSnapshot.data()?.deleted !== true) {
+          throw new Error("Project ownership or deletion state could not be verified. Nothing else was deleted.");
+        }
         if (!household.exists() || household.data().ownerUid !== cloudUser.uid || !membership.exists() || membership.data().role !== "owner") {
           throw new Error("Project ownership could not be verified. Nothing else was deleted.");
         }
-        transaction.update(projectReference, { deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
         transaction.set(compatibilityChecklistReference, {
           items: [], name: "Deleted shared checklist", deleted: true, deletedAt: serverTimestamp(),
           updatedAt: serverTimestamp(), schemaVersion: 1
