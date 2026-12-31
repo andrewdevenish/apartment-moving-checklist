@@ -124,6 +124,7 @@ let cloudWriteTimer = null;
 let applyingCloud = false;
 let pendingCloudItems = null;
 let cloudWriteInFlight = false;
+let cloudSaveError = null;
 let cloudSignOutInProgress = false;
 let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
 let activePersonalChecklistId =
@@ -368,13 +369,19 @@ async function loadWorkspaceEntries(user) {
   // Migrate the previously selected shared workspace into the tab index if an
   // older browser had stored its ID but not yet saved its display name.
   if (activeWorkspaceId && !workspaceEntries.some(entry => entry.id === activeWorkspaceId)) {
-    const household = await getDoc(doc(db, "households", activeWorkspaceId));
-    if (household.exists()) {
-      await saveWorkspaceEntry(
-        user,
-        activeWorkspaceId,
-        household.data().name || "Shared checklist"
-      );
+    const membership = await getDoc(memberRef(db, activeWorkspaceId, user.uid));
+    if (membership.exists()) {
+      const household = await getDoc(doc(db, "households", activeWorkspaceId));
+      if (household.exists()) {
+        await saveWorkspaceEntry(
+          user,
+          activeWorkspaceId,
+          household.data().name || "Shared checklist"
+        );
+      }
+    } else {
+      activeWorkspaceId = null;
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
     }
   }
 
@@ -1105,6 +1112,23 @@ function cloudDocument() {
 }
 
 /** Update the account panel with a heading, explanation, and short state label. */
+function friendlyAuthMessage(error) {
+  const messages = {
+    "auth/invalid-email": "Enter a valid email address.",
+    "auth/weak-password": "Choose a stronger password with at least eight characters.",
+    "auth/invalid-credential": "The email address or password could not be verified.",
+    "auth/user-not-found": "The email address or password could not be verified.",
+    "auth/wrong-password": "The email address or password could not be verified.",
+    "auth/email-already-in-use": "An account could not be created with those details. Try signing in or resetting your password instead.",
+    "auth/credential-already-in-use": "That Google account is already connected to another checklist account. No data was merged.",
+    "auth/popup-closed-by-user": "The Google window was closed before sign-in finished.",
+    "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again.",
+    "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in.",
+    "auth/network-request-failed": "A network error interrupted the request. Check your connection and try again."
+  };
+  return messages[error?.code] || "The sign-in or account request could not be completed. Check your details and try again.";
+}
+
 function setCloudStatus(heading, message, state) {
   $("cloudHeading").textContent = heading;
   $("cloudMessage").textContent = message;
@@ -1115,9 +1139,18 @@ function setAuthControls(signedIn) {
   const accountButton = $("accountButton");
   if (accountButton) {
     accountButton.textContent = signedIn ? "My account" : "Sign in / register";
-    accountButton.onclick = () => {
-      if (signedIn) location.href = "./account.html";
-      else $("authDialog").showModal();
+    accountButton.onclick = async () => {
+      if (!signedIn) {
+        $("authDialog").showModal();
+        return;
+      }
+
+      // Do not navigate away while a debounced cloud save is still pending.
+      await waitForCloudSave();
+      if (cloudSaveError && !window.confirm(
+        "Your latest changes could not be confirmed as synced. They remain in this browser, but may not be saved to your account. Open account settings anyway?"
+      )) return;
+      location.href = "./account.html";
     };
   }
   $("authEmail").classList.toggle("hidden", signedIn);
@@ -1340,8 +1373,10 @@ function queueCloudSave() {
       }
       pendingCloudItems = null;
 
+      cloudSaveError = null;
       setCloudStatus(activeWorkspaceId ? "Shared planner is synced" : "Cloud sync is on", activeWorkspaceId ? "Your changes are saved and visible to household members." : "Your changes are saved and available on your other devices.", "Synced");
     } catch (error) {
+      cloudSaveError = error;
       setCloudStatus(
         "Cloud save failed",
         error.message,
@@ -2093,8 +2128,9 @@ $("authForm").onsubmit = async event => {
     );
     $("authPassword").value = "";
   } catch (error) {
-    $("authDialogMessage").textContent = error.message;
-    setCloudStatus("Sign-in failed", error.message, "Not signed in");
+    const message = friendlyAuthMessage(error);
+    $("authDialogMessage").textContent = message;
+    setCloudStatus("Sign-in failed", message, "Not signed in");
   }
 };
 
@@ -2109,13 +2145,18 @@ $("googleSignInBtn").onclick = async () => {
       "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.",
       "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
     };
-    const message = messages[error.code] || error.message;
+    const message = messages[error.code] || friendlyAuthMessage(error);
     $("authDialogMessage").textContent = message;
     setCloudStatus("Google sign-in failed", message, "Not signed in");
   }
 };
 
 $("createAccountBtn").onclick = async () => {
+  if (!$("authForm").reportValidity()) return;
+  if ($("authPassword").value.length < 8) {
+    $("authDialogMessage").textContent = "Use a password with at least eight characters for a new account.";
+    return;
+  }
   try {
     await createUserWithEmailAndPassword(
       auth,
@@ -2124,8 +2165,9 @@ $("createAccountBtn").onclick = async () => {
     );
     $("authPassword").value = "";
   } catch (error) {
-    $("authDialogMessage").textContent = error.message;
-    setCloudStatus("Account creation failed", error.message, "Not signed in");
+    const message = friendlyAuthMessage(error);
+    $("authDialogMessage").textContent = message;
+    setCloudStatus("Account creation failed", message, "Not signed in");
   }
 };
 
@@ -2188,7 +2230,6 @@ $("createWorkspaceBtn").onclick = async () => {
   try {
     await waitForCloudSave();
     const id = await createHousehold(db, cloudUser, data, name);
-    await saveWorkspaceEntry(cloudUser, id, name);
     activeWorkspaceId = id;
     localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
     updateWorkspaceControls();
@@ -2251,7 +2292,7 @@ $("linkGoogleBtn").onclick = async () => {
       "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups for this site and try again.",
       "auth/unauthorized-domain": "This website domain is not authorized for Google sign-in in Firebase Authentication."
     };
-    setCloudStatus("Google account was not linked", messages[error.code] || error.message, "Not linked");
+    setCloudStatus("Google account was not linked", messages[error.code] || friendlyAuthMessage(error), "Not linked");
   }
 };
 
@@ -2334,7 +2375,7 @@ $("signOutBtn").onclick = async () => {
     );
   } catch (error) {
     cloudSignOutInProgress = false;
-    setCloudStatus("Could not sign out", error.message, "Still signed in");
+    setCloudStatus("Could not sign out", "Sign-out could not be completed. Please try again.", "Still signed in");
   }
 };
 

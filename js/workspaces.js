@@ -5,7 +5,7 @@
  * Invitation tokens contain 256 bits of randomness and live in the URL fragment,
  * which is not sent to the hosting server in HTTP requests.
  */
-import { doc, collection, getDocs, getDoc, setDoc, serverTimestamp, runTransaction } from "./firebase.js";
+import { doc, getDoc, setDoc, serverTimestamp, runTransaction, increment, writeBatch } from "./firebase.js";
 import { DEFAULT_CHECKLIST_TYPE } from "./checklists.js";
 
 export const WORKSPACE_STORAGE_KEY = "apartmentMovingSharedWorkspaceId";
@@ -31,12 +31,29 @@ function createToken() {
 /** Create a separate household and seed it with a copy of the current list. */
 export async function createHousehold(db, user, items, name = "Moving household") {
   const id = crypto.randomUUID();
-  await setDoc(householdRef(db, id), {
-    ownerUid: user.uid,
-    name: String(name || "Moving household").trim().slice(0, 60),
-    createdAt: serverTimestamp(),
-    schemaVersion: 1,
-    memberCount: 1
+  const safeName = String(name || "Moving household").trim().slice(0, 60) || "Moving household";
+  const indexReference = doc(db, "users", user.uid, "workspaces", "index");
+
+  // Register the ID first so account deletion can still find and clean up a
+  // household if a later Firestore write is interrupted.
+  await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(indexReference);
+    const existing = snapshot.exists() ? snapshot.data() : {};
+    const entries = Array.isArray(existing.workspaces) ? existing.workspaces : [];
+    const nextEntries = entries.filter(entry => entry && entry.id !== id);
+    nextEntries.push({ id, name: safeName, type: DEFAULT_CHECKLIST_TYPE });
+    transaction.set(indexReference, {
+      ...existing,
+      workspaces: nextEntries,
+      updatedAt: serverTimestamp()
+    });
+    transaction.set(householdRef(db, id), {
+      ownerUid: user.uid,
+      name: safeName,
+      createdAt: serverTimestamp(),
+      schemaVersion: 1,
+      memberCount: 1
+    });
   });
   await setDoc(memberRef(db, id, user.uid), {
     role: "owner",
@@ -44,7 +61,7 @@ export async function createHousehold(db, user, items, name = "Moving household"
   });
   await setDoc(checklistRef(db, id), {
     items,
-    name: String(name || "Moving household").trim().slice(0, 60),
+    name: safeName,
     type: DEFAULT_CHECKLIST_TYPE,
     updatedAt: serverTimestamp(),
     schemaVersion: 1
@@ -52,28 +69,47 @@ export async function createHousehold(db, user, items, name = "Moving household"
   return id;
 }
 
-/** Create an invitation that expires after seven days. */
+/** Create a private, single-use invitation that expires after seven days. */
 export async function createInvite(db, user, workspaceId) {
-  const sharedChecklist = await getDoc(checklistRef(db, workspaceId));
-  if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true) {
+  const [sharedChecklist, household] = await Promise.all([
+    getDoc(checklistRef(db, workspaceId)),
+    getDoc(householdRef(db, workspaceId))
+  ]);
+  if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true || !household.exists()) {
     throw new Error("This shared checklist has been deleted.");
   }
-  const members = await getDocs(collection(db, "households", workspaceId, "members"));
-  if (members.size >= 10) {
+  const memberCount = household.data().memberCount;
+  if (!Number.isInteger(memberCount)) {
+    throw new Error("This shared checklist needs a valid member count before it can accept invitations. Create a new shared checklist to use invitations.");
+  }
+  if (memberCount >= 10) {
     throw new Error("This shared checklist already has its maximum of 10 users.");
   }
+
   const token = createToken();
-  await setDoc(doc(db, "householdInvites", token), {
+  const inviteReference = doc(db, "householdInvites", token);
+  const trackingReference = doc(db, "users", user.uid, "createdInvites", token);
+
+  // Store the invitation and a private owner-side reference atomically. This
+  // lets account deletion revoke outstanding invitations without listing the
+  // global invitation collection.
+  const batch = writeBatch(db);
+  batch.set(inviteReference, {
     workspaceId,
+    workspaceName: String(household.data().name || "Shared checklist").slice(0, 60),
     createdBy: user.uid,
-    memberCountAtCreation: members.size,
     createdAt: serverTimestamp(),
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
   });
+  batch.set(trackingReference, {
+    workspaceId,
+    createdAt: serverTimestamp()
+  });
+  await batch.commit();
   return token;
 }
 
-/** Redeem an invite. Firestore rules independently validate the token. */
+/** Redeem an invitation and record the membership in the same transaction. */
 export async function acceptInvite(db, user, token) {
   if (!/^[a-f0-9]{64}$/i.test(token)) {
     throw new Error("That invitation link is not valid.");
@@ -92,41 +128,56 @@ export async function acceptInvite(db, user, token) {
       throw new Error("This invitation has expired or is invalid.");
     }
 
-    const membershipReference = memberRef(db, invite.workspaceId, user.uid);
-    const membership = await transaction.get(membershipReference);
-    if (membership.exists()) return invite.workspaceId;
+    const workspaceId = invite.workspaceId;
+    const membershipReference = memberRef(db, workspaceId, user.uid);
+    const householdReference = householdRef(db, workspaceId);
+    const indexReference = doc(db, "users", user.uid, "workspaces", "index");
+    const [membership, indexSnapshot] = await Promise.all([
+      transaction.get(membershipReference),
+      transaction.get(indexReference)
+    ]);
+
+    const existingIndex = indexSnapshot.exists() ? indexSnapshot.data() : {};
+    const entries = Array.isArray(existingIndex.workspaces) ? existingIndex.workspaces : [];
+    const nextEntries = entries.filter(entry => entry && entry.id !== workspaceId);
+    nextEntries.push({
+      id: workspaceId,
+      name: String(invite.workspaceName || "Shared checklist").slice(0, 60),
+      type: DEFAULT_CHECKLIST_TYPE
+    });
+
+    // Make acceptance idempotent while repairing a missing private index.
+    if (membership.exists()) {
+      transaction.set(indexReference, {
+        ...existingIndex,
+        workspaces: nextEntries,
+        updatedAt: serverTimestamp()
+      });
+      return workspaceId;
+    }
 
     if (invite.usedBy && invite.usedBy !== user.uid) {
       throw new Error("This invitation has already been used.");
     }
 
-    // Increment the household counter atomically with membership creation.
-    // Concurrent acceptances therefore retry against the latest count.
-    const householdReference = householdRef(db, invite.workspaceId);
-    const householdSnapshot = await transaction.get(householdReference);
-    const sharedChecklistSnapshot = await transaction.get(checklistRef(db, invite.workspaceId));
-    if (!householdSnapshot.exists() || !sharedChecklistSnapshot.exists() || sharedChecklistSnapshot.data().deleted === true) {
-      throw new Error("This shared checklist no longer exists.");
-    }
-    const storedCount = householdSnapshot.data().memberCount;
-    const currentCount = Number.isInteger(storedCount)
-      ? storedCount
-      : Number.isInteger(invite.memberCountAtCreation) ? invite.memberCountAtCreation : 10;
-    if (currentCount >= 10) {
-      throw new Error("This shared checklist already has its maximum of 10 users.");
-    }
-
+    // No household or checklist read is needed before joining. The rules
+    // validate the deleted state and capacity against the server documents.
     transaction.set(membershipReference, {
       role: "member",
       inviteToken: token,
       joinedAt: serverTimestamp()
     });
-    transaction.update(householdReference, { memberCount: currentCount + 1 });
+    transaction.update(householdReference, { memberCount: increment(1) });
     transaction.update(inviteReference, {
       usedBy: user.uid,
       usedAt: serverTimestamp()
     });
-    return invite.workspaceId;
+    transaction.set(indexReference, {
+      ...existingIndex,
+      workspaces: nextEntries,
+      updatedAt: serverTimestamp()
+    });
+    return workspaceId;
   });
 }
 
