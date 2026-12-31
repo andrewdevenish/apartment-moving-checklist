@@ -306,10 +306,11 @@ async function removeAccountData(user) {
           });
         }
         const oldCount = freshHousehold.data().memberCount;
-        const remainingCount = Number.isInteger(oldCount) ? Math.max(0, oldCount - (freshMembership.exists() ? 1 : 0)) : 0;
+        const remainingCount = Number.isInteger(oldCount) ? Math.max(0, oldCount - 1) : 0;
         transaction.update(householdReference, { ownerUid: null, name: "Deleted shared checklist", memberCount: remainingCount });
         if (freshMembership.exists()) transaction.delete(membershipReference);
-      });    } else if (membership.exists()) {
+      });
+    } else if (membership.exists()) {
       // A departing non-owner is removed without affecting the shared list.
       await runTransaction(db, async transaction => {
         const [freshHousehold, freshMembership] = await Promise.all([
