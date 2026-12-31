@@ -5,7 +5,7 @@
  * Invitation tokens contain 256 bits of randomness and live in the URL fragment,
  * which is not sent to the hosting server in HTTP requests.
  */
-import { doc, getDoc, setDoc, serverTimestamp, runTransaction, increment, writeBatch } from "./firebase.js";
+import { doc, collection, getDoc, getDocs, setDoc, serverTimestamp, runTransaction, increment, writeBatch } from "./firebase.js";
 import { DEFAULT_CHECKLIST_TYPE } from "./checklists.js";
 
 export const WORKSPACE_STORAGE_KEY = "apartmentMovingSharedWorkspaceId";
@@ -179,6 +179,98 @@ export async function acceptInvite(db, user, token) {
     });
     return workspaceId;
   });
+}
+
+
+/** Shared project metadata lives separately from each member private index. */
+export function sharedProjectRef(db, projectId) {
+  return doc(db, "households", projectId, "project", "current");
+}
+
+/** Every project tool stores its complete working record below this shared path. */
+export function sharedProjectResourcesRef(db, projectId) {
+  return collection(db, "households", projectId, "resources");
+}
+
+export function sharedProjectResourceRef(db, projectId, resourceId) {
+  return doc(db, "households", projectId, "resources", resourceId);
+}
+
+/**
+ * Create a shared project container. Resource documents are written only
+ * after the owner membership exists, so Firestore rules can enforce membership.
+ */
+export async function createSharedProject(db, user, name, resources = []) {
+  if (!user?.uid) throw new Error("Sign in before sharing a project.");
+  if (!Array.isArray(resources) || resources.length > 400) {
+    throw new Error("This project has too many resources to share in one operation.");
+  }
+  const id = crypto.randomUUID();
+  const safeName = String(name || "New project").trim().slice(0, 60) || "New project";
+  const indexReference = doc(db, "users", user.uid, "workspaces", "index");
+  await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(indexReference);
+    const existing = snapshot.exists() ? snapshot.data() : {};
+    const entries = Array.isArray(existing.workspaces) ? existing.workspaces : [];
+    const nextEntries = entries.filter(entry => entry && entry.id !== id);
+    nextEntries.push({ id, name: safeName, type: "project" });
+    transaction.set(indexReference, { ...existing, workspaces: nextEntries, updatedAt: serverTimestamp() });
+    transaction.set(householdRef(db, id), {
+      ownerUid: user.uid, name: safeName, createdAt: serverTimestamp(),
+      schemaVersion: 1, memberCount: 1
+    });
+  });
+  try {
+    await setDoc(memberRef(db, id, user.uid), { role: "owner", joinedAt: serverTimestamp() });
+    await setDoc(sharedProjectRef(db, id), {
+      ownerUid: user.uid, name: safeName, createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(), schemaVersion: 1, deleted: false
+    });
+    // Existing invitation rules require this empty marker; it contains no user checklist data.
+    await setDoc(checklistRef(db, id), {
+      items: [], name: safeName, type: "project-container", projectContainer: true,
+      updatedAt: serverTimestamp(), schemaVersion: 1
+    });
+    for (let offset = 0; offset < resources.length; offset += 400) {
+      const batch = writeBatch(db);
+      for (const resource of resources.slice(offset, offset + 400)) {
+        const resourceId = String(resource?.id || "");
+        const toolType = String(resource?.toolType || "");
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(resourceId) ||
+            !["checklist", "notes", "tasks", "calendar", "budget", "files"].includes(toolType)) {
+          throw new Error("A project resource could not be validated.");
+        }
+        const content = resource.content && typeof resource.content === "object" && !Array.isArray(resource.content)
+          ? resource.content : {};
+        batch.set(sharedProjectResourceRef(db, id, resourceId), {
+          ...content, resourceType: toolType,
+          title: String(resource.title || content.name || content.title || toolType).slice(0, 120),
+          updatedAt: serverTimestamp(), schemaVersion: 1
+        });
+      }
+      await batch.commit();
+    }
+    return id;
+  } catch (error) {
+    // A partial project is tombstoned before the failure is reported.
+    await setDoc(sharedProjectRef(db, id), {
+      ownerUid: user.uid, name: safeName, deleted: true,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(), schemaVersion: 1
+    });
+    throw error;
+  }
+}
+
+/** Read a shared project and its typed resource records for an authorized member. */
+export async function loadSharedProject(db, projectId) {
+  const [projectSnapshot, resourcesSnapshot] = await Promise.all([
+    getDoc(sharedProjectRef(db, projectId)),
+    getDocs(sharedProjectResourcesRef(db, projectId))
+  ]);
+  if (!projectSnapshot.exists() || projectSnapshot.data()?.deleted === true) return null;
+  return { ...projectSnapshot.data(), id: projectId,
+    resources: resourcesSnapshot.docs.map(snapshot => ({ id: snapshot.id, ...snapshot.data() }))
+  };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
