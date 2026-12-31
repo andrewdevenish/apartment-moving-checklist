@@ -3123,15 +3123,32 @@ $("joinWorkspaceBtn").onclick = async () => {
   try {
     await waitForCloudSave();
     const id = await acceptInvite(db, cloudUser, token);
-    const household = await getDoc(doc(db, "households", id));
-    await saveWorkspaceEntry(cloudUser, id, household.exists() ? household.data().name : "Shared checklist");
-    activeWorkspaceId = id;
-    localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+    const [household, projectSnapshot] = await Promise.all([
+      getDoc(doc(db, "households", id)), getDoc(sharedProjectRef(db, id))
+    ]);
+    if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
+      const projectName = projectSnapshot.data().name || "Shared project";
+      await saveWorkspaceEntry(cloudUser, id, projectName, "project");
+      activeWorkspaceId = null;
+      activeSharedProjectId = id;
+      activeSharedProjectChecklistId = null;
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+      localStorage.setItem("apartmentMovingActiveSharedProjectId", id);
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    } else {
+      await saveWorkspaceEntry(cloudUser, id, household.exists() ? household.data().name : "Shared checklist");
+      activeWorkspaceId = id;
+      activeSharedProjectId = null;
+      activeSharedProjectChecklistId = null;
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    }
     $("inviteLink").value = "";
     history.replaceState(null, "", location.pathname + location.search);
     updateWorkspaceControls();
     await connectCloud(cloudUser);
-    notify("Shared household checklist joined.");
+    notify(projectSnapshot.exists() ? "Shared project joined." : "Legacy shared checklist joined.");
   } catch (error) { setCloudStatus("Could not join shared planner", error.message, "Not joined"); }
 };
 
@@ -3299,10 +3316,26 @@ if (PREVIEW_MODE) {
           }
 
           const id = await acceptInvite(db, user, inviteMatch[1]);
-          const household = await getDoc(doc(db, "households", id));
-          await saveWorkspaceEntry(user, id, household.exists() ? household.data().name : "Shared checklist");
-          activeWorkspaceId = id;
-          localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+          const [household, projectSnapshot] = await Promise.all([
+            getDoc(doc(db, "households", id)), getDoc(sharedProjectRef(db, id))
+          ]);
+          if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
+            await saveWorkspaceEntry(user, id, projectSnapshot.data().name || "Shared project", "project");
+            activeWorkspaceId = null;
+            activeSharedProjectId = id;
+            activeSharedProjectChecklistId = null;
+            localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+            localStorage.setItem("apartmentMovingActiveSharedProjectId", id);
+            localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+          } else {
+            await saveWorkspaceEntry(user, id, household.exists() ? household.data().name : "Shared checklist");
+            activeWorkspaceId = id;
+            activeSharedProjectId = null;
+            activeSharedProjectChecklistId = null;
+            localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
+            localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+            localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+          }
           history.replaceState(null, "", location.pathname + location.search);
           updateWorkspaceControls();
         } catch (error) {
