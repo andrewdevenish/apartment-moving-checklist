@@ -32,6 +32,7 @@ let pendingSaves = 0;
 let saveQueue = Promise.resolve();
 let loaded = false;
 let sharedProjectId = null;
+let sharedNotebookDeleted = false;
 
 function setStatus(message, isError = false) {
   $("noteSaveState").textContent = message;
@@ -86,7 +87,7 @@ async function loadNotebook(user) {
       }
       snapshot = await getDoc(reference);
       if (sharedProjectId) {
-        if (!snapshot.exists() || snapshot.data()?.resourceType !== "notes") {
+        if (!snapshot.exists() || snapshot.data()?.deleted === true || snapshot.data()?.resourceType !== "notes") {
           throw new Error("This notebook is no longer available in the shared project.");
         }
         notebook = normalizeProjectNotebook(snapshot.data().payload || {}, notebookId);
@@ -99,7 +100,16 @@ async function loadNotebook(user) {
 
       if (unsubscribe) unsubscribe();
       unsubscribe = onSnapshot(reference, snapshotUpdate => {
-        if (!snapshotUpdate.exists() || pendingSaves > 0) return;
+        if (!snapshotUpdate.exists()) return;
+        if (sharedProjectId && snapshotUpdate.data()?.deleted === true) {
+          sharedNotebookDeleted = true;
+          loaded = false;
+          $("notePageTitle").disabled = true;
+          $("notePageContent").disabled = true;
+          setStatus("This notebook was deleted from the shared project.", true);
+          return;
+        }
+        if (pendingSaves > 0) return;
         const incomingData = sharedProjectId ? snapshotUpdate.data()?.payload : snapshotUpdate.data();
         if (!incomingData) return;
         const incoming = normalizeProjectNotebook(incomingData, notebookId);
@@ -126,6 +136,7 @@ async function loadNotebook(user) {
 
 async function saveNotebook() {
   if (!notebook) return;
+  if (sharedNotebookDeleted) throw new Error("This notebook was deleted from the shared project.");
   notebook.updatedAt = Date.now();
   const snapshot = normalizeProjectNotebook(JSON.parse(JSON.stringify(notebook)), notebookId);
   const ownerUid = signedInUser?.uid || null;
