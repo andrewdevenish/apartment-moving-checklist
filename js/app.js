@@ -1600,9 +1600,6 @@ async function createChecklistForProject(projectId) {
 async function renameProject(projectId) {
   const project = projectStore.projects.find(entry => entry.id === projectId);
   if (!project) return;
-  if (project.sharedProjectId && project.ownerUid !== cloudUser?.uid) {
-    return notify("Only the project owner can rename a shared project.");
-  }
   const enteredName = prompt("Rename project:", project.name);
   if (enteredName === null) return;
   const name = enteredName.trim().slice(0, 60);
