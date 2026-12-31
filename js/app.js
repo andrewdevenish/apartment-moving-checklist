@@ -149,6 +149,7 @@ let closedTabIds = new Set();
 let baseCloudItems = null;
 const sharedChecklistRemovalsInProgress = new Set();
 const sharedProjectSubscriptions = new Map();
+const sharedProjectRemovalsInProgress = new Set();
 
 function readLocalProjectIndex() {
   try {
@@ -258,6 +259,7 @@ function clearSharedProjectSubscriptions() {
 
 function projectResourceFromSnapshot(snapshot) {
   const resource = snapshot.data() || {};
+  if (resource.deleted === true) return null;
   return {
     id: `${resource.resourceType || "unknown"}:project:${snapshot.id}`,
     type: resource.resourceType || "unknown",
@@ -286,7 +288,7 @@ function subscribeToSharedProject(projectId, ownerUid) {
     if (cloudUser?.uid !== ownerUid) return;
     const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
     if (!project) return;
-    project.resources = snapshot.docs.map(projectResourceFromSnapshot);
+    project.resources = snapshot.docs.map(projectResourceFromSnapshot).filter(Boolean);
     renderWorkspaceTabs();
   }, () => notify("Shared project resources could not be synchronized."));
   sharedProjectSubscriptions.set(`${projectId}:metadata`, metadataUnsubscribe);
@@ -671,10 +673,12 @@ async function loadWorkspaceEntries(user) {
   const savedProjectIndex = projectsSnapshot.exists() ? projectsSnapshot.data() : null;
   projectStore = normalizeProjectStore(savedProjectIndex, availableChecklistEntries, activeProjectResource);
   const previousSharedProjects = Array.isArray(savedProjectIndex?.projects) ? savedProjectIndex.projects : [];
+  const deletedSharedProjectIds = [];
   const sharedProjects = (await Promise.all(workspaceEntries.filter(entry => entry.type === "project").map(async entry => {
     try {
       const remote = await loadSharedProject(db, entry.id);
       if (!remote) return null;
+      if (remote.deleted === true) { deletedSharedProjectIds.push(entry.id); return null; }
       const previous = previousSharedProjects.find(project => project.sharedProjectId === entry.id);
       return {
         id: entry.id, name: remote.name || entry.name || "Shared project",
@@ -692,6 +696,24 @@ async function loadWorkspaceEntries(user) {
       return null;
     }
   }))).filter(Boolean);
+  if (deletedSharedProjectIds.length) {
+    for (const projectId of deletedSharedProjectIds) {
+      const membershipReference = memberRef(db, projectId, user.uid);
+      try {
+        await runTransaction(db, async transaction => {
+          const householdReference = doc(db, "households", projectId);
+          const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
+          if (!membership.exists()) return;
+          if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+            transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+          }
+          transaction.delete(membershipReference);
+        });
+      } catch (error) { notify("A deleted project membership could not be cleaned up."); }
+    }
+    workspaceEntries = workspaceEntries.filter(entry => !deletedSharedProjectIds.includes(entry.id));
+    await saveAccountIndex(user, { workspaces: workspaceEntries });
+  }
   projectStore.projects = projectStore.projects.filter(project => !project.sharedProjectId).concat(sharedProjects);
   activeProjectId = projectStore.activeProjectId;
 
@@ -1449,34 +1471,42 @@ async function copyProjectInvitation(projectId) {
 
 /** Remove this account from a deleted or revoked shared project. */
 async function removeSharedProjectFromAccount(projectId) {
-  const membershipReference = memberRef(db, projectId, cloudUser.uid);
+  if (!cloudUser || sharedProjectRemovalsInProgress.has(projectId)) return;
+  sharedProjectRemovalsInProgress.add(projectId);
   try {
-    await runTransaction(db, async transaction => {
-      const householdReference = doc(db, "households", projectId);
-      const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
-      if (!membership.exists()) return;
-      if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
-        transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
-      }
-      transaction.delete(membershipReference);
-    });
-  } catch (error) { notify("Project access was removed, but membership cleanup could not finish: " + error.message); }
-  unsubscribeSharedProject(projectId);
-  projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
-  workspaceEntries = workspaceEntries.filter(entry => entry.id !== projectId);
-  await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
-  if (activeSharedProjectId === projectId) {
-    activeSharedProjectId = null;
-    activeSharedProjectChecklistId = null;
-    localStorage.removeItem("apartmentMovingActiveSharedProjectId");
-    localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
-    if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
-    cloudReady = false;
+    const membershipReference = memberRef(db, projectId, cloudUser.uid);
+    try {
+      await runTransaction(db, async transaction => {
+        const householdReference = doc(db, "households", projectId);
+        const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
+        if (!membership.exists()) return;
+        if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+          transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+        }
+        transaction.delete(membershipReference);
+      });
+    } catch (error) { notify("Project membership cleanup could not finish."); }
+
+    unsubscribeSharedProject(projectId);
+    projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
+    workspaceEntries = workspaceEntries.filter(entry => entry.id !== projectId);
+    if (activeSharedProjectId === projectId) {
+      activeSharedProjectId = null;
+      activeSharedProjectChecklistId = null;
+      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+      const fallbackProject = projectStore.projects.find(entry => !entry.sharedProjectId) || projectStore.projects[0];
+      activeProjectId = fallbackProject?.id || null;
+      projectStore.activeProjectId = activeProjectId;
+      if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+      cloudReady = false;
+    }
+    await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
     await saveProjectIndex();
-    await connectCloud(cloudUser);
-  } else {
-    await saveProjectIndex();
-    renderWorkspaceTabs();
+    if (!activeSharedProjectId) await connectCloud(cloudUser);
+    else renderWorkspaceTabs();
+  } finally {
+    sharedProjectRemovalsInProgress.delete(projectId);
   }
 }
 
