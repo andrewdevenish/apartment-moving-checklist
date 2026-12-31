@@ -1113,40 +1113,65 @@ function renderWorkspaceTabs() {
   }
 }
 
-/** Update the account panel to describe the active personal or shared checklist. */
+/** Update the account panel to describe the active personal or shared resource. */
 function updateWorkspaceControls() {
-  const shared = Boolean(activeWorkspaceId);
-  const current = shared
+  const sharedProject = projectStore.projects.find(project => project.sharedProjectId === activeSharedProjectId);
+  const legacyShared = Boolean(activeWorkspaceId);
+  const current = legacyShared
     ? workspaceEntries.find(entry => entry.id === activeWorkspaceId)
     : personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId);
 
-  $("workspaceMode").textContent = shared
-    ? "Shared checklist · " + (current?.name || "Shared checklist")
-    : "Personal checklist · " + (current?.name || DEFAULT_CHECKLIST_NAME) + " · private to your account";
-  $("copyInviteBtn").classList.toggle("hidden", !shared);
+  $("workspaceMode").textContent = sharedProject
+    ? "Shared project · " + sharedProject.name
+    : legacyShared
+      ? "Legacy shared checklist · " + (current?.name || "Shared checklist")
+      : "Personal checklist · " + (current?.name || DEFAULT_CHECKLIST_NAME) + " · private to your account";
+  $("copyInviteBtn").classList.add("hidden");
+  $("createWorkspaceBtn").classList.add("hidden");
   $("linkGoogleBtn").classList.toggle("hidden",
     Boolean(cloudUser?.providerData?.some(provider => provider.providerId === "google.com")));
   renderWorkspaceTabs();
 }
 
-/** Switch between checklist documents while finishing writes to the previous one. */
-async function switchChecklist(kind, id) {
+/** Switch the active checklist, including a checklist stored inside a shared project. */
+async function switchChecklist(kind, id, projectId = null) {
   if (cloudUser) {
-    const alreadyActive = kind === "shared"
-      ? activeWorkspaceId === id
-      : !activeWorkspaceId && activePersonalChecklistId === id;
+    const alreadyActive = kind === "project"
+      ? activeSharedProjectId === projectId && activeSharedProjectChecklistId === id
+      : kind === "shared"
+        ? activeWorkspaceId === id && !activeSharedProjectId
+        : !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === id;
     if (alreadyActive) return;
 
     try {
       await waitForCloudSave();
-
-      if (kind === "shared") {
+      if (kind === "project") {
+        const project = projectStore.projects.find(entry => entry.sharedProjectId === projectId);
+        if (!project || !(project.resources || []).some(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId === id)) {
+          throw new Error("That checklist is no longer part of this shared project.");
+        }
+        activeWorkspaceId = null;
+        activeSharedProjectId = projectId;
+        activeSharedProjectChecklistId = id;
+        localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+        localStorage.setItem("apartmentMovingActiveSharedProjectId", projectId);
+        localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", id);
+        activeProjectId = project.id;
+      } else if (kind === "shared") {
         activeWorkspaceId = id;
+        activeSharedProjectId = null;
+        activeSharedProjectChecklistId = null;
+        localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+        localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
         localStorage.setItem(WORKSPACE_STORAGE_KEY, id);
       } else {
         activeWorkspaceId = null;
+        activeSharedProjectId = null;
+        activeSharedProjectChecklistId = null;
         activePersonalChecklistId = id;
         localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+        localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+        localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
         localStorage.setItem(ACTIVE_PERSONAL_CHECKLIST_KEY, id);
       }
 
@@ -1164,7 +1189,6 @@ async function switchChecklist(kind, id) {
   if (kind !== "personal") return;
   const entry = localChecklistStore.checklists.find(item => item.id === id);
   if (!entry || activeLocalChecklistId === id) return;
-
   activeLocalChecklistId = id;
   localChecklistStore.activeId = id;
   data = entry.items.map(normalizeItem);
@@ -1184,7 +1208,8 @@ async function closeChecklist(kind, id) {
   if (!target || target.closed) return;
 
   if (cloudUser) {
-    if (kind === "personal" && activePersonalChecklistId === id && !activeWorkspaceId) {
+    if ((kind === "personal" && activePersonalChecklistId === id && !activeWorkspaceId && !activeSharedProjectId) ||
+        (kind === "project" && activeSharedProjectId && activeSharedProjectChecklistId === id)) {
       await waitForCloudSave();
     }
     closedTabIds.add(key);
@@ -1196,7 +1221,11 @@ async function closeChecklist(kind, id) {
   }
 
   const wasActive = cloudUser
-    ? (kind === "shared" ? activeWorkspaceId === id : !activeWorkspaceId && activePersonalChecklistId === id)
+    ? (kind === "project"
+        ? activeSharedProjectChecklistId === id
+        : kind === "shared"
+          ? activeWorkspaceId === id
+          : !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === id)
     : activeLocalChecklistId === id;
 
   renderWorkspaceTabs();
