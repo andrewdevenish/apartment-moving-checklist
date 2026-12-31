@@ -60,7 +60,7 @@ Additional personal checklists use separate documents at
 and a checklist `type`.
 
 The per-user tab metadata is kept separately from item content:
-`users/{userId}/workspaces/index` stores shared checklist IDs and names;
+`users/{userId}/workspaces/index` stores membership IDs, display names, and type identifiers for shared projects and older shared checklists;
 `users/{userId}/workspaces/personal-checklists` stores personal checklist IDs,
 names, and type identifiers; and
 `users/{userId}/workspaces/closed-tabs` stores that user's closed-tab state.
@@ -110,17 +110,17 @@ sharing must stop rather than silently omit that resource.
 - Export a JSON backup before substantial checklist or synchronization changes.
 
 
-## Shared household planner
+## Shared projects and legacy shared checklists
 
-The app opens with a general-purpose moving checklist for new visitors. Existing saved personal checklists are preserved and are never replaced by the public starter list. The app supports separate personal checklists and optional shared household checklists. A signed-in user can create a household (seeded with a copy of the currently open checklist), generate a seven-day invitation link, and invite another signed-in user. Invitation tokens contain 256 bits of randomness and are stored in the URL fragment.
+New collaboration starts from **Share project** in the project sidebar. Sharing creates a separate copy of the private project and its supported checklist and notebook resources; it leaves the source project and source records unchanged. Once created, the shared copy is collaboratively editable by all project members. A project invitation gives access to the complete project, not just one checklist. Invitations are single-use, expire after seven days, and support up to ten members including the owner. Invitation tokens contain 256 bits of randomness and remain in the URL fragment.
 
-Older shared-checklist records remain supported for existing users and continue to use Firestore transactions with a three-way item/field merge. New sharing uses the shared-project resource collection described above. Each user's project invitation index is stored at `users/{userId}/workspaces/index`; it contains shared project IDs and display names only. Personal checklist metadata and closed-tab state remain in separate private documents so older clients cannot overwrite new tab data.
+Older shared-checklist records and invitations remain supported for compatibility. They continue to store checklist content under `households/{householdId}/checklist/current` and use the existing item-level merge. New project resources are stored under `households/{projectId}/resources/{resourceId}` and use project membership as their authorization boundary. Each user's `users/{userId}/workspaces/index` document stores shared project and legacy shared-checklist membership IDs, names, and type identifiers only; resource content is not copied into this index. Personal checklist metadata and closed-tab state remain in separate private documents so older clients cannot overwrite new tab data.
 
 ### Firestore security rules
 
-Paste the contents of firestore.rules into Firebase Console, under Firestore Database → Rules, and publish. The rules preserve per-user access to existing personal checklists and restrict household documents to signed-in members. Do not replace the rules with public read/write access.
+The `firestore.rules` file includes the access rules for personal records, legacy shared checklists, shared project metadata, project resources, invitations, and deletion. Review the complete file and verify it matches the intended data paths before publishing it in Firebase Console under Firestore Database → Rules. Do not deploy the application code ahead of the matching rules, and never replace the rules with public read/write access.
 
-A household invitation expires after seven days and can be redeemed once by one account. Redemption creates the membership and marks the invitation as used in the same Firestore transaction; the security rules require both writes. A person must sign in before joining. The invitation token is private and should only be sent to the intended household member.
+Project invitations are accepted only while the project is active. Membership creation and invitation consumption are validated together by Firestore rules. A person must sign in before joining. The invitation token is private and should only be sent to the intended project member.
 
 
 ## Checklist storage and privacy
