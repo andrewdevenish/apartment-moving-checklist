@@ -743,11 +743,14 @@ async function loadWorkspaceEntries(user) {
   const previousSharedProjects = Array.isArray(savedProjectIndex?.projects) ? savedProjectIndex.projects : [];
   const deletedSharedProjectIds = [];
   const deletedSharedProjectOwnerIds = new Set();
-  const inaccessibleSharedProjectIds = [];
   const sharedProjects = (await Promise.all(workspaceEntries.filter(entry => entry.type === "project").map(async entry => {
     try {
       const remote = await loadSharedProject(db, entry.id);
-      if (!remote) return null;
+      if (!remote) {
+        const membership = await getDoc(memberRef(db, entry.id, user.uid));
+        if (!membership.exists()) { deletedSharedProjectIds.push(entry.id); return null; }
+        throw new Error("The shared project record is missing.");
+      }
       if (remote.deleted === true) {
         // If the owner reloads during a partially completed deletion, finish
         // removing the remaining resources before revoking the owner membership.
@@ -772,18 +775,26 @@ async function loadWorkspaceEntries(user) {
           id: `${resource.resourceType}:project:${resource.id}`,
           type: resource.resourceType, sourceId: resource.id, sourceKind: "project",
           title: String(resource.title || resource.payload?.name || resource.id).slice(0, 120),
+          order: Number.isInteger(resource.order) ? resource.order : 0,
           createdAt: resource.createdAt || Date.now()
         }))
       };
     } catch (error) {
-      if (error?.code === "permission-denied") inaccessibleSharedProjectIds.push(entry.id);
-      else notify("A shared project could not be loaded. Check your connection and try again.");
-      return null;
+      // A failed read does not prove membership was revoked. Keep a placeholder
+      // in the private index and retry on the next load instead of removing access.
+      const previous = previousSharedProjects.find(project => project.sharedProjectId === entry.id);
+      notify("Project data is temporarily unavailable. The project remains in your account; reload to retry.");
+      return {
+        id: entry.id, name: previous?.name || entry.name || "Shared project",
+        createdAt: previous?.createdAt || Date.now(), updatedAt: previous?.updatedAt || Date.now(),
+        collapsed: Boolean(previous?.collapsed), sharedProjectId: entry.id,
+        ownerUid: previous?.ownerUid || null, resources: [], unavailable: true
+      };
     }
   }))).filter(Boolean);
-  const unavailableSharedProjectIds = [...new Set([...deletedSharedProjectIds, ...inaccessibleSharedProjectIds])];
-  if (unavailableSharedProjectIds.length) {
-    for (const projectId of unavailableSharedProjectIds) {
+  if (deletedSharedProjectIds.length) {
+    const cleanedProjectIds = [];
+    for (const projectId of new Set(deletedSharedProjectIds)) {
       const membershipReference = memberRef(db, projectId, user.uid);
       try {
         await runTransaction(db, async transaction => {
@@ -808,10 +819,13 @@ async function loadWorkspaceEntries(user) {
           }
           transaction.delete(membershipReference);
         });
-      } catch (error) { notify("A deleted project membership could not be cleaned up."); }
+        cleanedProjectIds.push(projectId);
+      } catch (error) { notify("A deleted project membership could not be cleaned up. Its account entry was retained for retry."); }
     }
-    workspaceEntries = workspaceEntries.filter(entry => !unavailableSharedProjectIds.includes(entry.id));
-    await saveAccountIndex(user, { workspaces: workspaceEntries });
+    if (cleanedProjectIds.length) {
+      workspaceEntries = workspaceEntries.filter(entry => !cleanedProjectIds.includes(entry.id));
+      await saveAccountIndex(user, { workspaces: workspaceEntries });
+    }
   }
   projectStore.projects = projectStore.projects.filter(project => !project.sharedProjectId).concat(sharedProjects);
   activeProjectId = projectStore.activeProjectId;
@@ -846,7 +860,9 @@ async function loadWorkspaceEntries(user) {
   // Keep project lists and resource names synchronized across project members.
   for (const unsubscribe of sharedProjectSubscriptions.values()) unsubscribe();
   sharedProjectSubscriptions.clear();
-  for (const project of sharedProjects) subscribeToSharedProject(project.sharedProjectId, user.uid);
+  for (const project of sharedProjects) {
+    if (!project.unavailable) subscribeToSharedProject(project.sharedProjectId, user.uid);
+  }
 
   await Promise.all([
     savePersonalChecklistEntries(user),
@@ -1592,21 +1608,19 @@ async function removeSharedProjectFromAccount(projectId) {
   sharedProjectRemovalsInProgress.add(projectId);
   try {
     const membershipReference = memberRef(db, projectId, cloudUser.uid);
-    try {
-      const existingMembership = await getDoc(membershipReference);
-      if (existingMembership.exists()) {
-        await runTransaction(db, async transaction => {
-          const membership = await transaction.get(membershipReference);
-          if (!membership.exists()) return;
-          const householdReference = doc(db, "households", projectId);
-          const household = await transaction.get(householdReference);
-          if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
-            transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
-          }
-          transaction.delete(membershipReference);
-        });
-      }
-    } catch (error) { notify("Project membership cleanup could not finish."); }
+    const existingMembership = await getDoc(membershipReference);
+    if (existingMembership.exists()) {
+      await runTransaction(db, async transaction => {
+        const membership = await transaction.get(membershipReference);
+        if (!membership.exists()) return;
+        const householdReference = doc(db, "households", projectId);
+        const household = await transaction.get(householdReference);
+        if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+          transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+        }
+        transaction.delete(membershipReference);
+      });
+    }
 
     unsubscribeSharedProject(projectId);
     projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
