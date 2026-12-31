@@ -268,7 +268,7 @@ service cloud.firestore {
 
       match /resources/{resourceId} {
         // Members can read while active; after project closure, only the owner can read for cleanup.
-        allow read: if isActiveSharedProject(householdId) || isSharedProjectOwner(householdId);
+        allow read: if isActiveSharedProject(householdId) || isClosedSharedProjectOwner(householdId);
 
         // Any typed tool may store its complete project data here. Membership
         // is the shared authorization boundary; resource types do not own invites.
@@ -293,6 +293,7 @@ service cloud.firestore {
 
         allow update: if isActiveSharedProject(householdId)
           && (!('deleted' in resource.data) || resource.data.deleted != true)
+          && request.resource.data.resourceType == resource.data.resourceType
           && request.resource.data.updatedAt == request.time
           && (
             (
