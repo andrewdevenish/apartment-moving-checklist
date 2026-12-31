@@ -82,10 +82,10 @@ export async function createInvite(db, user, workspaceId) {
   }
   const memberCount = household.data().memberCount;
   if (!Number.isInteger(memberCount)) {
-    throw new Error("This shared checklist needs a valid member count before it can accept invitations. Create a new shared checklist to use invitations.");
+    throw new Error(`This shared ${isProjectRecord ? "project" : "checklist"} needs a valid member count before it can accept invitations.`);
   }
   if (memberCount >= 10) {
-    throw new Error("This shared checklist already has its maximum of 10 users.");
+    throw new Error(`This shared ${isProjectRecord ? "project" : "checklist"} already has its maximum of 10 users.`);
   }
 
   const token = createToken();
@@ -235,7 +235,7 @@ export async function createSharedProject(db, user, name, resources = []) {
         const resourceId = String(resource?.id || "");
         const toolType = String(resource?.toolType || "");
         if (!/^[A-Za-z0-9_-]{1,128}$/.test(resourceId) ||
-            !["checklist", "notes", "tasks", "calendar", "budget", "files"].includes(toolType)) {
+            !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(toolType)) {
           throw new Error("A project resource could not be validated.");
         }
         const content = resource.content && typeof resource.content === "object" && !Array.isArray(resource.content)
