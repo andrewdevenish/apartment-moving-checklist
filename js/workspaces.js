@@ -76,8 +76,8 @@ export async function createInvite(db, user, workspaceId) {
     getDoc(householdRef(db, workspaceId)),
     getDoc(sharedProjectRef(db, workspaceId))
   ]);
-  const isProject = project.exists() && project.data()?.deleted !== true;
-  if ((!isProject && (!sharedChecklist.exists() || sharedChecklist.data().deleted === true)) || !household.exists()) {
+  const isProjectRecord = project.exists();
+  if ((isProjectRecord && project.data()?.deleted === true) || (!isProjectRecord && (!sharedChecklist.exists() || sharedChecklist.data().deleted === true)) || !household.exists()) {
     throw new Error("This shared project or checklist has been deleted.");
   }
   const memberCount = household.data().memberCount;
@@ -98,7 +98,8 @@ export async function createInvite(db, user, workspaceId) {
   const batch = writeBatch(db);
   batch.set(inviteReference, {
     workspaceId,
-    workspaceName: String(isProject ? project.data().name : household.data().name || "Shared checklist").slice(0, 60),
+    workspaceName: String(isProjectRecord ? project.data().name : household.data().name || "Shared checklist").slice(0, 60),
+    workspaceType: isProjectRecord ? "project" : "checklist",
     createdBy: user.uid,
     createdAt: serverTimestamp(),
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
@@ -145,7 +146,7 @@ export async function acceptInvite(db, user, token) {
     nextEntries.push({
       id: workspaceId,
       name: String(invite.workspaceName || "Shared checklist").slice(0, 60),
-      type: DEFAULT_CHECKLIST_TYPE
+      type: invite.workspaceType === "project" ? "project" : DEFAULT_CHECKLIST_TYPE
     });
 
     // Make acceptance idempotent while repairing a missing private index.
