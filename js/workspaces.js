@@ -71,12 +71,14 @@ export async function createHousehold(db, user, items, name = "Moving household"
 
 /** Create a private, single-use invitation that expires after seven days. */
 export async function createInvite(db, user, workspaceId) {
-  const [sharedChecklist, household] = await Promise.all([
+  const [sharedChecklist, household, project] = await Promise.all([
     getDoc(checklistRef(db, workspaceId)),
-    getDoc(householdRef(db, workspaceId))
+    getDoc(householdRef(db, workspaceId)),
+    getDoc(sharedProjectRef(db, workspaceId))
   ]);
-  if (!sharedChecklist.exists() || sharedChecklist.data().deleted === true || !household.exists()) {
-    throw new Error("This shared checklist has been deleted.");
+  const isProject = project.exists() && project.data()?.deleted !== true;
+  if ((!isProject && (!sharedChecklist.exists() || sharedChecklist.data().deleted === true)) || !household.exists()) {
+    throw new Error("This shared project or checklist has been deleted.");
   }
   const memberCount = household.data().memberCount;
   if (!Number.isInteger(memberCount)) {
@@ -96,7 +98,7 @@ export async function createInvite(db, user, workspaceId) {
   const batch = writeBatch(db);
   batch.set(inviteReference, {
     workspaceId,
-    workspaceName: String(household.data().name || "Shared checklist").slice(0, 60),
+    workspaceName: String(isProject ? project.data().name : household.data().name || "Shared checklist").slice(0, 60),
     createdBy: user.uid,
     createdAt: serverTimestamp(),
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
@@ -243,9 +245,9 @@ export async function createSharedProject(db, user, name, resources = []) {
         const content = resource.content && typeof resource.content === "object" && !Array.isArray(resource.content)
           ? resource.content : {};
         batch.set(sharedProjectResourceRef(db, id, resourceId), {
-          ...content, resourceType: toolType,
+          resourceType: toolType,
           title: String(resource.title || content.name || content.title || toolType).slice(0, 120),
-          updatedAt: serverTimestamp(), schemaVersion: 1
+          payload: content, updatedAt: serverTimestamp(), schemaVersion: 1
         });
       }
       await batch.commit();
