@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1e39">
+  <meta name="description" content="Project notebook page">
+  <title>Project notes</title>
+  <link rel="stylesheet" href="./css/styles.css">
+  <link rel="icon" type="image/webp" href="./assets/moving-logo.webp">
+</head>
+<body class="note-page">
+  <main class="note-page-shell">
+    <header class="note-page-header">
+      <a class="btn" href="./index.html">← Back to projects</a>
+      <div class="note-page-heading">
+        <span id="noteProjectName">Project notebook</span>
+        <strong id="noteNotebookName">Loading notebook…</strong>
+      </div>
+      <span class="note-save-state" id="noteSaveState" role="status">Loading…</span>
+    </header>
+
+    <section class="note-page-card">
+      <label class="note-field-label" for="notePageTitle">Page title</label>
+      <input id="notePageTitle" class="note-page-title" maxlength="80" placeholder="Page title" disabled>
+      <label class="note-field-label" for="notePageContent">Your notes</label>
+      <textarea id="notePageContent" class="note-page-content" maxlength="20000" placeholder="Start writing…" disabled></textarea>
+      <p class="note-page-hint">Changes save automatically. Notes are private to your account and are not part of a shared checklist.</p>
+    </section>
+  </main>
+  <script type="module" src="./js/note-page.js"></script>
+</body>
+</html>

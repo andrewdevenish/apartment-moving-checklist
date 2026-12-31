@@ -48,8 +48,8 @@
 
       <h2>2. Information the Service handles</h2>
       <p><strong>Checklist information you enter.</strong> This can include item or task names,
-        categories, statuses, priorities, quantities, estimated costs, notes, custom checklist
-        names, household names, and item ordering. The Service does not require you to enter
+        categories, statuses, priorities, quantities, estimated costs, checklist notes, custom checklist
+        names, household names, project notebook names, page titles, and free-text notebook content. The Service does not require you to enter
         your real name, home address, payment details, or other identifying details in a checklist.
         Notes are free text, however, so avoid putting sensitive or confidential information in them.</p>
 
@@ -71,21 +71,24 @@
       </p>
 
       <p><strong>Browser storage and preferences.</strong> When you use the Service, your browser
-        stores signed-out checklist content and certain app preferences, such as the active
-        checklist, selected workspace, project navigation, and display/grouping choices. This uses
-        browser storage (including localStorage), not a separate account database. When you sign in, this
-        browser normally remains signed in until you sign out. Anyone who can use your
-        unlocked browser profile may be able to see locally stored checklist information or
-        use an active signed-in session. Sign out on devices you share with other people.
+        stores signed-out checklist content, notebook working copies, and certain app preferences,
+        such as the active checklist, selected workspace, project navigation, and display/grouping
+        choices. This uses browser storage (including localStorage), not a separate account database.
+        Notebook working copies may remain in the browser after you sign out. When you sign in, this
+        browser normally remains signed in until you sign out. Anyone who can use your unlocked
+        browser profile may be able to see locally stored checklist or notebook information or use
+        an active signed-in session. Sign out on devices you share with other people, and clear that
+        browser's site data when you no longer want local copies retained.
       </p>
 
-      <p><strong>Project organization.</strong> Projects store project names and references that
-        identify which organizational tools appear inside each project. The current references are
-        for personal or shared checklists; checklist contents remain in their existing storage
-        locations. When signed in, project organization is stored in private workspace metadata
-        under your account. Project organization is not shared with other household members, even
-        when a project contains a reference to a shared checklist. Each member can organize that
-        shared checklist independently.
+      <p><strong>Project organization and notebooks.</strong> Projects store project names and
+        references to the tools that appear inside each project. Project notebooks contain up to
+        three notebooks per project and up to ten pages per notebook. Notebook page titles and free-text
+        content are stored separately from checklist records. When signed in, project organization
+        and notebook content are stored in private workspace records under your account. When signed
+        out, notebook content is stored in this browser. Project organization and notebooks are not
+        shared with other household members, even when a project contains a reference to a shared
+        checklist. Each household member has their own project organization and notebooks.
       </p>
 
       <p><strong>Technical information.</strong> GitHub Pages logs visitors’ IP addresses for
@@ -95,18 +98,22 @@
       </p>
 
       <h2>3. Where information is stored</h2>
-      <p><strong>When you are signed out:</strong> checklist content is stored in the local
-        storage of the browser you are using. It does not automatically sync to another device.
-        Clearing that browser’s site data, using a different browser profile, or losing access to
-        the device may make the local checklist unavailable. Export a backup if you need a separate copy.
+      <p><strong>When you are signed out:</strong> checklist and notebook content is stored in
+        the local storage of the browser you are using. It does not automatically sync to another
+        device. Clearing that browser’s site data, using a different browser profile, or losing
+        access to the device may make the local content unavailable. Export a checklist backup if
+        you need a separate checklist copy.
       </p>
 
-      <p><strong>When you are signed in:</strong> personal checklist documents and related
-        checklist-tab and project metadata are stored in Cloud Firestore under your account. The
-        application’s Firestore rules are intended to restrict personal checklist access to the
-        signed-in owner. Shared checklist documents are stored separately and are available to
-        signed-in members of that household. Each member of a shared checklist may be able to see
-        and change its contents, including notes and estimated costs.
+      <p><strong>When you are signed in:</strong> personal checklist documents, project metadata,
+        and project notebook documents are stored in Cloud Firestore under your account. The
+        application’s Firestore rules are intended to restrict these personal records to the
+        signed-in owner. A working copy of notebook content is also cached in the current browser
+        for editing and pop-out windows; it may remain there after sign-out until browser site data
+        is cleared. Notebook records are stored separately from checklist records and are not
+        shared with household members. Shared checklist documents are stored separately and are
+        available to signed-in members of that household. Each member of a shared checklist may be
+        able to see and change its contents, including checklist notes and estimated costs.
       </p>
 
       <p>Either signed-in member of a shared household can permanently delete its shared
@@ -160,8 +167,8 @@
         everyone from the checklist header. Clearing browser storage removes the local browser
         copy, but it does not delete a signed-in cloud copy.</p>
       <p>You can permanently delete your account from the My account page. Deleting your
-        account removes your Firebase sign-in account, personal cloud checklist and tab records,
-        and checklist copies stored in the browser where you complete the deletion. Local copies on other devices or browsers are not remotely erased and must be cleared separately. A minimal account-deletion marker is retained to stop already-issued sign-in sessions from recreating data. Invitations created by your account in the current version are revoked. Shared
+        account removes your Firebase sign-in account, personal cloud checklists, project metadata,
+        notebook records, and local checklist/notebook copies stored in the browser where you complete the deletion. Local copies on other devices or browsers are not remotely erased and must be cleared separately. A minimal account-deletion marker is retained to stop already-issued sign-in sessions from recreating data. Invitations created by your account in the current version are revoked. Shared
         checklists that you own are deleted for all members; the owner identifier and owner
         membership are removed while a deletion marker is retained to prevent the checklist
         from reappearing. Shared checklists that you joined remain available to the other

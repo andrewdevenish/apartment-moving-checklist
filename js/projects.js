@@ -26,7 +26,7 @@ export const PROJECT_RESOURCE_TYPES = Object.freeze({
  */
 export const PROJECT_TOOL_REGISTRY = Object.freeze({
   [PROJECT_RESOURCE_TYPES.CHECKLIST]: Object.freeze({ label: "Checklists", enabled: true }),
-  [PROJECT_RESOURCE_TYPES.NOTES]: Object.freeze({ label: "Notes", enabled: false }),
+  [PROJECT_RESOURCE_TYPES.NOTES]: Object.freeze({ label: "Notebooks", enabled: true }),
   [PROJECT_RESOURCE_TYPES.TASKS]: Object.freeze({ label: "Tasks", enabled: false }),
   [PROJECT_RESOURCE_TYPES.CALENDAR]: Object.freeze({ label: "Calendar", enabled: false }),
   [PROJECT_RESOURCE_TYPES.BUDGET]: Object.freeze({ label: "Budget", enabled: false }),

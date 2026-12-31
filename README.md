@@ -8,7 +8,8 @@ cross-device synchronization.
 
 ```text
 .
-├── index.html          # Page structure and accessible element IDs
+├── index.html          # Checklist app and project sidebar
+├── note.html           # Standalone notebook page
 ├── css/
 │   └── styles.css      # Theme, layout, responsive rules, and print styles
 ├── js/
@@ -70,10 +71,14 @@ Projects are a separate organizational layer. The account-private
 `users/{userId}/workspaces/projects` document (or browser key
 `apartmentMovingProjects.v1` when signed out) stores project names, ordering,
 collapsed state, and typed references to tools inside each project. The current
-tool type is `checklist`; each reference points to an existing personal or
-shared checklist document rather than copying its items. The project model is
-designed to accept future resource types such as notes, task boards, calendars,
-budgets, and files, with each feature storing its own content separately.
+tool types are `checklist` and `notes`. Checklist references point to existing
+personal or shared checklist documents rather than copying their items. A notes
+reference points to an independent notebook record. Each project can contain up
+to three notebooks, and each notebook can contain up to ten pages. Notebook
+content is stored separately from checklist records: signed-in users use one
+private workspace document per notebook, while signed-out users use the browser
+storage key `apartmentMovingNotes.v1`. The standalone `note.html` page can be
+opened in the current tab or popped out into a separate browser window.
 
 Project organization is private to each account. A shared checklist remains
 shared with its household members, but each member can group that checklist
@@ -135,7 +140,8 @@ personal checklist starts from the public moving-checklist template.
 ## Public privacy policy
 
 The visitor-facing privacy notice is published at `privacy.html` and linked from the
-footer of the checklist. Keep it accurate whenever authentication, local/browser
+footer of the checklist. Keep its descriptions aligned with private per-account
+notebooks as well as checklist storage. Keep it accurate whenever authentication, local/browser
 storage, Firestore data, shared-list behaviour, hosting, analytics, advertising, or
 other third-party services change. The policy currently contains a placeholder for a
 monitored privacy contact email; replace it before publicly promoting the Service.
