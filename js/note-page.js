@@ -92,7 +92,16 @@ async function loadNotebook(user) {
 
       if (unsubscribe) unsubscribe();
       unsubscribe = onSnapshot(reference, snapshotUpdate => {
-        if (!snapshotUpdate.exists()) return;
+        if (!snapshotUpdate.exists()) {
+          if (sharedProjectId) {
+            sharedNotebookDeleted = true;
+            loaded = false;
+            $("notePageTitle").disabled = true;
+            $("notePageContent").disabled = true;
+            setStatus("This notebook or shared project is no longer available.", true);
+          }
+          return;
+        }
         if (sharedProjectId && snapshotUpdate.data()?.deleted === true) {
           sharedNotebookDeleted = true;
           loaded = false;
@@ -110,7 +119,17 @@ async function loadNotebook(user) {
         if (titleFocused || contentFocused) return;
         notebook = incoming;
         renderNotebook();
-      }, error => setStatus("Cloud sync unavailable: " + error.message, true));
+      }, error => {
+        if (sharedProjectId && error?.code === "permission-denied") {
+          sharedNotebookDeleted = true;
+          loaded = false;
+          $("notePageTitle").disabled = true;
+          $("notePageContent").disabled = true;
+          setStatus("You no longer have access to this shared project.", true);
+          return;
+        }
+        setStatus("Cloud sync unavailable: " + error.message, true);
+      });
     } else {
       if (sharedPage) throw new Error("Sign in with an account that belongs to this shared project.");
       notebook = loadLocalProjectNotebook(notebookId);
@@ -153,7 +172,7 @@ async function saveNotebook() {
   saveQueue = write;
   try {
     await write;
-    setStatus("Saved to your account");
+    setStatus(sharedProjectId ? "Saved to shared project" : "Saved to your account");
   } finally {
     pendingSaves = Math.max(0, pendingSaves - 1);
   }
