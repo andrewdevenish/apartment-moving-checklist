@@ -1,6 +1,6 @@
 import {
   PREVIEW_MODE, auth, db, doc, collection, getDocs, getDoc, setDoc, deleteDoc,
-  runTransaction, serverTimestamp, onAuthStateChanged, signOut,
+  runTransaction, writeBatch, serverTimestamp, onAuthStateChanged, signOut,
   sendPasswordResetEmail, unlink, linkWithPopup, linkWithCredential, reauthenticateWithCredential,
   reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, deleteUser
 } from "./firebase.js";
@@ -263,9 +263,9 @@ async function removeAccountData(user) {
     const householdReference = doc(db, "households", workspaceId);
     const membershipReference = doc(db, "households", workspaceId, "members", uid);
     const checklistReference = doc(db, "households", workspaceId, "checklist", "current");
-    const [household, membership] = await Promise.all([
-      getDoc(householdReference),
-      getDoc(membershipReference)
+    const projectReference = doc(db, "households", workspaceId, "project", "current");
+    const [household, membership, project] = await Promise.all([
+      getDoc(householdReference), getDoc(membershipReference), getDoc(projectReference)
     ]);
     if (!household.exists()) {
       // Clean up an orphaned membership if its household document is already gone.
@@ -274,38 +274,36 @@ async function removeAccountData(user) {
     }
 
     if (household.data().ownerUid === uid) {
-      // Tombstone the shared checklist and scrub the departing owner's
-      // household identity/membership in one transaction.
+      // Remove every shared project resource before tombstoning the project.
+      if (project.exists() && project.data()?.deleted !== true) {
+        const resources = await getDocs(collection(db, "households", workspaceId, "resources"));
+        for (let offset = 0; offset < resources.docs.length; offset += 400) {
+          const batch = writeBatch(db);
+          for (const resource of resources.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+          await batch.commit();
+        }
+      }
+
       await runTransaction(db, async transaction => {
-        const [freshHousehold, freshMembership, freshChecklist] = await Promise.all([
-          transaction.get(householdReference),
-          transaction.get(membershipReference),
-          transaction.get(checklistReference)
+        const [freshHousehold, freshMembership, freshChecklist, freshProject] = await Promise.all([
+          transaction.get(householdReference), transaction.get(membershipReference),
+          transaction.get(checklistReference), transaction.get(projectReference)
         ]);
         if (!freshHousehold.exists() || freshHousehold.data().ownerUid !== uid) return;
-
+        if (freshProject.exists() && freshProject.data()?.deleted !== true) {
+          transaction.update(projectReference, { deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        }
         if (!freshChecklist.exists() || freshChecklist.data().deleted !== true) {
           transaction.set(checklistReference, {
-            items: [],
-            name: "Deleted shared checklist",
-            deleted: true,
-            deletedAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-            schemaVersion: 1
+            items: [], name: "Deleted shared checklist", deleted: true,
+            deletedAt: serverTimestamp(), updatedAt: serverTimestamp(), schemaVersion: 1
           });
         }
         const oldCount = freshHousehold.data().memberCount;
-        const remainingCount = Number.isInteger(oldCount)
-          ? Math.max(0, oldCount - (freshMembership.exists() ? 1 : 0))
-          : 0;
-        transaction.update(householdReference, {
-          ownerUid: null,
-          name: "Deleted shared checklist",
-          memberCount: remainingCount
-        });
+        const remainingCount = Number.isInteger(oldCount) ? Math.max(0, oldCount - (freshMembership.exists() ? 1 : 0)) : 0;
+        transaction.update(householdReference, { ownerUid: null, name: "Deleted shared checklist", memberCount: remainingCount });
         if (freshMembership.exists()) transaction.delete(membershipReference);
-      });
-    } else if (membership.exists()) {
+      });    } else if (membership.exists()) {
       // A departing non-owner is removed without affecting the shared list.
       await runTransaction(db, async transaction => {
         const [freshHousehold, freshMembership] = await Promise.all([
@@ -355,7 +353,7 @@ $("deleteAccount").addEventListener("click", async () => {
   const button = $("deleteAccount");
   if (!user || button.disabled) return;
   const confirmed = window.confirm(
-    "Permanently delete this account? Your personal cloud checklists and checklist copies stored in this browser will be deleted. Local copies on other devices or browsers cannot be erased remotely. Shared checklists you own will be deleted for everyone; shared checklists you joined will remain for the other members. This cannot be undone."
+    "Permanently delete this account? Your personal cloud checklists and private project data will be deleted. Local copies on other devices or browsers cannot be erased remotely. Shared projects you own, including every checklist, notebook, and other project resource, will be deleted for all project members. Shared projects you joined will remain for the other members. This cannot be undone."
   );
   if (!confirmed) return;
 
