@@ -274,8 +274,13 @@ async function removeAccountData(user) {
     }
 
     if (household.data().ownerUid === uid) {
-      // Remove every shared project resource before tombstoning the project.
+      // Tombstone first so members cannot recreate data while the owner cleans up.
       if (project.exists() && project.data()?.deleted !== true) {
+        await setDoc(projectReference, {
+          ...project.data(), deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+      }
+      if (project.exists()) {
         const resources = await getDocs(collection(db, "households", workspaceId, "resources"));
         for (let offset = 0; offset < resources.docs.length; offset += 400) {
           const batch = writeBatch(db);
@@ -290,6 +295,7 @@ async function removeAccountData(user) {
           transaction.get(checklistReference), transaction.get(projectReference)
         ]);
         if (!freshHousehold.exists() || freshHousehold.data().ownerUid !== uid) return;
+        // The project root was already tombstoned before its resources were removed.
         if (freshProject.exists() && freshProject.data()?.deleted !== true) {
           transaction.update(projectReference, { deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
         }
