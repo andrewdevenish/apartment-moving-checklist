@@ -363,7 +363,7 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
           }
           if (snapshot.data()?.resourceType !== "notes") return;
           const editor = $("projectList")?.querySelector(".project-notes-editor");
-          if (editor && editor.contains(document.activeElement)) return;
+          if ((editor && editor.contains(document.activeElement)) || notebookSaveTimers.has(notebookId) || notebookWritePromises.has(notebookId)) return;
           const incoming = normalizeProjectNotebook(snapshot.data()?.payload || {}, notebookId);
           notebookBaseSnapshots.set(notebookId, normalizeProjectNotebook(incoming, notebookId));
           notebookCache.set(notebookId, incoming);
@@ -932,7 +932,9 @@ function renderWorkspaceTabs() {
       const expanded = !project.collapsed;
       const isActiveProject = activeProjectId === project.id;
 
-      const resourcesHtml = openEntries.length
+      const resourcesHtml = project.unavailable
+        ? '<p class="project-empty">Project data is temporarily unavailable. Your membership was retained; reload to retry.</p>'
+        : openEntries.length
         ? openEntries.map(({ entry }) => {
             const isActive = cloudUser
               ? (entry.kind === "project"
@@ -991,7 +993,7 @@ function renderWorkspaceTabs() {
           }).join("")
         : '<p class="project-empty">No open checklists in this project.</p>';
 
-      const notesHtml = `
+      const notesHtml = project.unavailable ? "" : `
         <div class="project-notes-block">
           <div class="project-tool-heading">NOTEBOOKS</div>
           ${noteResources.length ? noteResources.map(resource => {
