@@ -114,7 +114,7 @@ async function loadNotebook(user) {
           setStatus("This notebook was deleted from the shared project.", true);
           return;
         }
-        if (pendingSaves > 0) return;
+        if (pendingSaves > 0 || saveTimer) return;
         const incomingData = sharedProjectId ? snapshotUpdate.data()?.payload : snapshotUpdate.data();
         if (!incomingData) return;
         const incoming = normalizeProjectNotebook(incomingData, notebookId);
