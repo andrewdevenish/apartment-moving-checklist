@@ -99,3 +99,13 @@ explicitly introduced. Never copy item content into the public repository.
 - Any change that adds data collection, new account fields, integrations, analytics, advertising, sharing, or retention behaviour must include a privacy-policy review before deployment.
 - Do not claim that cloud checklist content is end-to-end encrypted. Firebase administrator access can expose cloud records to project administrators.
 - Never copy user checklist contents, account data, invitation tokens, or private records into the public repository, issues, test fixtures, or screenshots.
+
+
+## Projects and tool resources
+- `js/projects.js` defines project containers and generic typed resource references.
+- Project indexes are stored separately at `users/{userId}/workspaces/projects` for signed-in users and in `apartmentMovingProjects.v1` for browser-only use.
+- A project resource is a pointer (`type`, `sourceId`, `sourceKind`, and display title), not a copy of the feature's content. Keep future notes, task boards, calendars, budgets, and files in their own feature-specific data records.
+- Existing checklist document paths and contents must remain unchanged. The initial project setup links existing checklists into a default project as a metadata-only migration.
+- Project organization is private to each account, including the way that account groups shared checklist references. Shared checklist contents and membership continue to follow the existing household model.
+- Deleting a project container must never delete its referenced checklist content. Move its resources to another project first.
+- If project metadata fields or storage paths change, keep `privacy.html` and `README.md` aligned. Do not add new Firestore paths without a security-rules review.

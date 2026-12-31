@@ -48,6 +48,21 @@ import {
 } from "./checklists.js";
 
 import {
+  PROJECTS_STORAGE_KEY,
+  PROJECT_SIDEBAR_COLLAPSED_KEY,
+  PROJECT_SCHEMA_VERSION,
+  DEFAULT_PROJECT_NAME,
+  PROJECT_RESOURCE_TYPES,
+  createProjectRecord,
+  createProjectResource,
+  normalizeProjectStore,
+  cloneProjectStore,
+  findProjectForResource,
+  addProjectResource,
+  removeProjectResource
+} from "./projects.js";
+
+import {
   isResolvedStatus,
   getGroupLabel,
   compareGroupLabels,
@@ -119,6 +134,34 @@ let closedTabIds = new Set();
 let baseCloudItems = null;
 const sharedChecklistRemovalsInProgress = new Set();
 
+function readLocalProjectIndex() {
+  try {
+    return JSON.parse(localStorage.getItem(PROJECTS_STORAGE_KEY) || "null");
+  } catch (error) {
+    return null;
+  }
+}
+
+const localProjectChecklistEntries = localChecklistStore.checklists.map(entry => ({
+  id: entry.id,
+  name: entry.name,
+  type: entry.type,
+  kind: "personal"
+}));
+
+let localProjectStore = normalizeProjectStore(
+  readLocalProjectIndex(),
+  localProjectChecklistEntries,
+  {
+    type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+    sourceKind: "personal",
+    sourceId: activeLocalChecklistId
+  }
+);
+let projectStore = cloneProjectStore(localProjectStore);
+let activeProjectId = projectStore.activeProjectId;
+let projectSidebarCollapsed = localStorage.getItem(PROJECT_SIDEBAR_COLLAPSED_KEY) === "true";
+
 /** Per-user index containing shared checklist names and IDs only. */
 function workspaceIndexRef(uid) {
   return doc(db, "users", uid, "workspaces", "index");
@@ -132,6 +175,63 @@ function personalChecklistIndexRef(uid) {
 /** Closed-tab state is stored separately so older clients cannot overwrite it. */
 function closedTabsRef(uid) {
   return doc(db, "users", uid, "workspaces", "closed-tabs");
+}
+
+/** Project names and tool references are account-private workspace metadata. */
+function projectsIndexRef(uid) {
+  return doc(db, "users", uid, "workspaces", "projects");
+}
+
+/** Save project organization without copying or rewriting any tool content. */
+async function saveProjectIndex() {
+  if (!projectStore) return;
+
+  projectStore.schemaVersion = PROJECT_SCHEMA_VERSION;
+  projectStore.activeProjectId = activeProjectId || projectStore.projects[0]?.id || null;
+
+  if (cloudUser) {
+    await setDoc(projectsIndexRef(cloudUser.uid), {
+      ...cloneProjectStore(projectStore),
+      updatedAt: serverTimestamp()
+    });
+    return;
+  }
+
+  localProjectStore = cloneProjectStore(projectStore);
+  localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(localProjectStore));
+}
+
+/** Make the project containing a selected checklist the active project. */
+function selectProjectForChecklist(kind, id) {
+  const resource = createProjectResource({
+    type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+    sourceId: id,
+    sourceKind: kind
+  });
+  const project = findProjectForResource(projectStore, resource);
+  if (project) {
+    activeProjectId = project.id;
+    projectStore.activeProjectId = project.id;
+    project.collapsed = false;
+  }
+}
+
+/** Keep the collapsed sidebar preference local to this browser/device. */
+function applyProjectSidebarLayout() {
+  const layout = $("appLayout");
+  const sidebar = $("projectSidebar");
+  if (!layout || !sidebar) return;
+
+  layout.classList.toggle("sidebar-collapsed", projectSidebarCollapsed);
+  sidebar.classList.toggle("collapsed", projectSidebarCollapsed);
+  $("toggleProjectSidebar")?.setAttribute("aria-expanded", String(!projectSidebarCollapsed));
+}
+
+function closeProjectSidebarOnMobile() {
+  if (!window.matchMedia("(max-width: 760px)").matches) return;
+  $("projectSidebar")?.classList.remove("mobile-open");
+  $("projectSidebarBackdrop")?.setAttribute("hidden", "");
+  $("toggleProjectSidebar")?.setAttribute("aria-expanded", "false");
 }
 
 /** Update the shared-workspace index without removing existing fields. */
@@ -194,10 +294,11 @@ async function saveClosedTabIds(user) {
 async function loadWorkspaceEntries(user) {
   // Read independent metadata documents in parallel. The fields in the original
   // shared index remain a one-time fallback for earlier intermediate versions.
-  const [snapshot, personalSnapshot, closedSnapshot] = await Promise.all([
+  const [snapshot, personalSnapshot, closedSnapshot, projectsSnapshot] = await Promise.all([
     getDoc(workspaceIndexRef(user.uid)),
     getDoc(personalChecklistIndexRef(user.uid)),
-    getDoc(closedTabsRef(user.uid))
+    getDoc(closedTabsRef(user.uid)),
+    getDoc(projectsIndexRef(user.uid))
   ]);
   const index = snapshot.exists() ? snapshot.data() : {};
   const personalIndex = personalSnapshot.exists() ? personalSnapshot.data() : {};
@@ -277,10 +378,34 @@ async function loadWorkspaceEntries(user) {
     }
   }
 
+  const availableChecklistEntries = [
+    ...personalChecklistEntries.map(entry => ({ ...entry, kind: "personal" })),
+    ...workspaceEntries.map(entry => ({ ...entry, kind: "shared" }))
+  ];
+  const activeProjectResource = activeWorkspaceId
+    ? createProjectResource({
+        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+        sourceId: activeWorkspaceId,
+        sourceKind: "shared"
+      })
+    : createProjectResource({
+        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+        sourceId: activePersonalChecklistId,
+        sourceKind: "personal"
+      });
+
+  projectStore = normalizeProjectStore(
+    projectsSnapshot.exists() ? projectsSnapshot.data() : null,
+    availableChecklistEntries,
+    activeProjectResource
+  );
+  activeProjectId = projectStore.activeProjectId;
+
   await Promise.all([
     savePersonalChecklistEntries(user),
     saveClosedTabIds(user),
-    saveAccountIndex(user, { workspaces: workspaceEntries })
+    saveAccountIndex(user, { workspaces: workspaceEntries }),
+    saveProjectIndex()
   ]);
 
   renderWorkspaceTabs();
@@ -315,64 +440,140 @@ function getChecklistEntries() {
   ];
 }
 
-/** Render browser-style tabs and the separate list used to reopen closed checklists. */
+/** Render project navigation and the separate list used to reopen closed checklists. */
 function renderWorkspaceTabs() {
-  const tabs = $("checklistTabs");
-  if (!tabs) return;
-
+  const projectList = $("projectList");
   const entries = getChecklistEntries();
-  const openEntries = entries.filter(entry => !entry.closed);
-  const closedEntries = entries.filter(entry => entry.closed);
 
-  tabs.innerHTML = openEntries.map(entry => {
-    const isActive = cloudUser
-      ? (entry.kind === "shared"
-          ? activeWorkspaceId === entry.id
-          : !activeWorkspaceId && activePersonalChecklistId === entry.id)
-      : activeLocalChecklistId === entry.id;
+  if (projectList) {
+    projectList.innerHTML = (projectStore?.projects || []).map(project => {
+      const projectResources = (project.resources || [])
+        .filter(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)
+        .map(resource => ({
+          resource,
+          entry: entries.find(entry =>
+            entry.id === resource.sourceId && entry.kind === resource.sourceKind
+          )
+        }))
+        .filter(pair => pair.entry);
+      const openEntries = projectResources.filter(pair => !pair.entry.closed);
+      const expanded = !project.collapsed;
+      const isActiveProject = activeProjectId === project.id;
 
-    const type = entry.type || DEFAULT_CHECKLIST_TYPE;
-    const kindLabel = entry.kind === "shared" ? "Shared" : "Personal";
+      const resourcesHtml = openEntries.length
+        ? openEntries.map(({ entry }) => {
+            const isActive = cloudUser
+              ? (entry.kind === "shared"
+                  ? activeWorkspaceId === entry.id
+                  : !activeWorkspaceId && activePersonalChecklistId === entry.id)
+              : activeLocalChecklistId === entry.id;
+            const kindLabel = entry.kind === "shared" ? "Shared" : "Personal";
+            return `
+              <div class="project-resource-row ${isActive ? "active" : ""}">
+                <button
+                  class="project-resource-select"
+                  type="button"
+                  data-select-checklist="${escapeHtml(entry.id)}"
+                  data-kind="${entry.kind}"
+                  aria-current="${isActive ? "page" : "false"}"
+                  title="${kindLabel} checklist · ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
+                >
+                  <span class="project-resource-icon" aria-hidden="true">${entry.kind === "shared" ? "↗" : "☷"}</span>
+                  <span class="project-resource-label">${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</span>
+                  ${entry.kind === "shared" ? '<span class="project-resource-kind">Shared</span>' : ""}
+                </button>
+                <button
+                  class="project-resource-move"
+                  type="button"
+                  data-move-project-checklist="${escapeHtml(entry.id)}"
+                  data-kind="${entry.kind}"
+                  aria-label="Move ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)} to another project"
+                  title="Move to another project"
+                >⇢</button>
+                <button
+                  class="project-resource-close"
+                  type="button"
+                  data-close-project-checklist="${escapeHtml(entry.id)}"
+                  data-kind="${entry.kind}"
+                  aria-label="Close ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
+                  title="Close checklist"
+                >×</button>
+              </div>
+            `;
+          }).join("")
+        : '<p class="project-empty">No open checklists in this project.</p>';
 
-    return `
-      <div class="browser-tab" data-kind="${entry.kind}" data-checklist-type="${escapeHtml(type)}">
-        <button
-          class="browser-tab-select"
-          type="button"
-          role="tab"
-          data-select-tab="${escapeHtml(entry.id)}"
-          data-kind="${entry.kind}"
-          aria-selected="${isActive}"
-          title="${kindLabel} · ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
-        >
-          <span class="browser-tab-indicator" aria-hidden="true"></span>
-          <span class="browser-tab-label">${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</span>
-          <span class="browser-tab-kind">${kindLabel}</span>
-        </button>
-        <button
-          class="browser-tab-close"
-          type="button"
-          data-close-tab="${escapeHtml(entry.id)}"
-          data-kind="${entry.kind}"
-          aria-label="Close ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
-          title="Close checklist"
-        >×</button>
-      </div>
-    `;
-  }).join("");
+      return `
+        <section class="project-nav-group ${isActiveProject ? "active-project" : ""}" data-project-id="${escapeHtml(project.id)}">
+          <div class="project-nav-heading">
+            <button
+              class="project-nav-toggle"
+              type="button"
+              data-toggle-project="${escapeHtml(project.id)}"
+              aria-expanded="${expanded}"
+              title="${escapeHtml(project.name)}"
+            >
+              <span class="project-nav-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span>
+              <span class="project-nav-project-icon" aria-hidden="true">${escapeHtml((project.name || "P").slice(0, 1).toUpperCase())}</span>
+              <span class="project-nav-project-name">${escapeHtml(project.name)}</span>
+              <span class="project-nav-count">${projectResources.length}</span>
+            </button>
+            <div class="project-nav-actions">
+              <button type="button" data-add-project-checklist="${escapeHtml(project.id)}" aria-label="Add checklist to ${escapeHtml(project.name)}" title="Add checklist">＋</button>
+              <button type="button" data-rename-project="${escapeHtml(project.id)}" aria-label="Rename ${escapeHtml(project.name)}" title="Rename project">✎</button>
+              <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="Delete ${escapeHtml(project.name)}" title="Delete project">🗑</button>
+            </div>
+          </div>
+          ${expanded ? `
+            <div class="project-resource-list">
+              <div class="project-tool-heading">CHECKLISTS</div>
+              ${resourcesHtml}
+              <button class="project-add-checklist" type="button" data-add-project-checklist="${escapeHtml(project.id)}">＋ Add checklist</button>
+            </div>
+          ` : ""}
+        </section>
+      `;
+    }).join("");
 
-  if (!openEntries.length) {
-    tabs.innerHTML = '<div class="tabs-empty">No open checklists. Reopen one or create a new checklist.</div>';
+    projectList.querySelectorAll("[data-toggle-project]").forEach(button => {
+      button.onclick = async () => {
+        const project = projectStore.projects.find(entry => entry.id === button.dataset.toggleProject);
+        if (!project) return;
+        project.collapsed = !project.collapsed;
+        await saveProjectIndex();
+        renderWorkspaceTabs();
+      };
+    });
+
+    projectList.querySelectorAll("[data-select-checklist]").forEach(button => {
+      button.onclick = () => {
+        closeProjectSidebarOnMobile();
+        void switchChecklist(button.dataset.kind, button.dataset.selectChecklist);
+      };
+    });
+
+    projectList.querySelectorAll("[data-close-project-checklist]").forEach(button => {
+      button.onclick = () => void closeChecklist(button.dataset.kind, button.dataset.closeProjectChecklist);
+    });
+
+    projectList.querySelectorAll("[data-move-project-checklist]").forEach(button => {
+      button.onclick = () => void moveChecklistToProject(button.dataset.kind, button.dataset.moveProjectChecklist);
+    });
+
+    projectList.querySelectorAll("[data-add-project-checklist]").forEach(button => {
+      button.onclick = () => void createChecklistForProject(button.dataset.addProjectChecklist);
+    });
+
+    projectList.querySelectorAll("[data-rename-project]").forEach(button => {
+      button.onclick = () => void renameProject(button.dataset.renameProject);
+    });
+
+    projectList.querySelectorAll("[data-delete-project]").forEach(button => {
+      button.onclick = () => void deleteProject(button.dataset.deleteProject);
+    });
   }
 
-  tabs.querySelectorAll("[data-select-tab]").forEach(button => {
-    button.onclick = () => switchChecklist(button.dataset.kind, button.dataset.selectTab);
-  });
-
-  tabs.querySelectorAll("[data-close-tab]").forEach(button => {
-    button.onclick = () => closeChecklist(button.dataset.kind, button.dataset.closeTab);
-  });
-
+  const closedEntries = entries.filter(entry => entry.closed);
   const list = $("closedChecklistList");
   const count = $("closedChecklistCount");
   if (count) count.textContent = String(closedEntries.length);
@@ -381,7 +582,7 @@ function renderWorkspaceTabs() {
     list.innerHTML = closedEntries.length
       ? closedEntries.map(entry => {
           const kindLabel = entry.kind === "shared" ? "Shared checklist" : "Personal checklist";
-          const removeLabel = entry.kind === "shared" ? "Remove" : "Permanently delete";
+          const removeLabel = entry.kind === "shared" ? "Permanently delete for everyone" : "Permanently delete";
           return `
             <div class="closed-checklist-row">
               <div class="closed-checklist-name">
@@ -424,11 +625,11 @@ function renderWorkspaceTabs() {
     });
 
     list.querySelectorAll("[data-reopen-tab]").forEach(button => {
-      button.onclick = () => reopenChecklist(button.dataset.kind, button.dataset.reopenTab);
+      button.onclick = () => void reopenChecklist(button.dataset.kind, button.dataset.reopenTab);
     });
 
     list.querySelectorAll("[data-delete-tab]").forEach(button => {
-      button.onclick = () => permanentlyDeleteChecklist(button.dataset.kind, button.dataset.deleteTab);
+      button.onclick = () => void permanentlyDeleteChecklist(button.dataset.kind, button.dataset.deleteTab);
     });
   }
 }
@@ -470,6 +671,8 @@ async function switchChecklist(kind, id) {
         localStorage.setItem(ACTIVE_PERSONAL_CHECKLIST_KEY, id);
       }
 
+      selectProjectForChecklist(kind, id);
+      await saveProjectIndex();
       renderWorkspaceTabs();
       updateWorkspaceControls();
       await connectCloud(cloudUser);
@@ -486,6 +689,8 @@ async function switchChecklist(kind, id) {
   activeLocalChecklistId = id;
   localChecklistStore.activeId = id;
   data = entry.items.map(normalizeItem);
+  selectProjectForChecklist("personal", id);
+  await saveProjectIndex();
   saveLocalChecklistStore(localChecklistStore);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   renderWorkspaceTabs();
@@ -547,8 +752,13 @@ async function reopenChecklist(kind, id) {
 }
 
 /** Create a new personal checklist seeded from the public starter list. */
-async function createPersonalChecklist(name) {
+async function createPersonalChecklist(name, requestedProjectId = activeProjectId) {
   const record = createChecklistRecord(name, crypto.randomUUID(), DEFAULT_CHECKLIST_TYPE);
+  if (!projectStore.projects.length) {
+    projectStore.projects.push(createProjectRecord(DEFAULT_PROJECT_NAME));
+  }
+  const targetProject = projectStore.projects.find(project => project.id === requestedProjectId) ||
+    projectStore.projects[0];
 
   if (cloudUser) {
     await waitForCloudSave();
@@ -569,6 +779,15 @@ async function createPersonalChecklist(name) {
     await savePersonalChecklistEntries(cloudUser);
     await saveClosedTabIds(cloudUser);
 
+    addProjectResource(projectStore, targetProject.id, createProjectResource({
+      type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+      sourceId: record.id,
+      sourceKind: "personal",
+      title: record.name
+    }));
+    activeProjectId = targetProject.id;
+    await saveProjectIndex();
+
     activeWorkspaceId = null;
     activePersonalChecklistId = record.id;
     localStorage.removeItem(WORKSPACE_STORAGE_KEY);
@@ -576,6 +795,14 @@ async function createPersonalChecklist(name) {
     await connectCloud(cloudUser);
   } else {
     localChecklistStore.checklists.push(record);
+    addProjectResource(projectStore, targetProject.id, createProjectResource({
+      type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+      sourceId: record.id,
+      sourceKind: "personal",
+      title: record.name
+    }));
+    activeProjectId = targetProject.id;
+    await saveProjectIndex();
     localClosedIds.delete(checklistTabKey("personal", record.id));
     activeLocalChecklistId = record.id;
     localChecklistStore.activeId = record.id;
@@ -588,6 +815,125 @@ async function createPersonalChecklist(name) {
   }
 }
 
+
+/** Move a checklist reference between projects without changing its contents. */
+async function moveChecklistToProject(kind, id) {
+  const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
+  if (!entry) return;
+
+  const resource = createProjectResource({
+    type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+    sourceId: id,
+    sourceKind: kind,
+    title: entry.name
+  });
+  const currentProject = findProjectForResource(projectStore, resource);
+  const destinations = projectStore.projects.filter(project => project.id !== currentProject?.id);
+  if (!destinations.length) {
+    return notify("Create another project before moving this checklist.");
+  }
+
+  const choices = destinations.map((project, index) => `${index + 1}. ${project.name}`).join("\n");
+  const answer = prompt(`Move "${entry.name}" to which project?\n\n${choices}\n\nEnter a number:`, "1");
+  if (answer === null) return;
+
+  const selectedIndex = Number(answer) - 1;
+  if (!Number.isInteger(selectedIndex) || selectedIndex < 0 || selectedIndex >= destinations.length) {
+    return notify("That project selection was not valid.");
+  }
+
+  const destination = destinations[selectedIndex];
+  addProjectResource(projectStore, destination.id, resource);
+  if (activeProjectId === currentProject?.id) {
+    activeProjectId = destination.id;
+    destination.collapsed = false;
+  }
+  await saveProjectIndex();
+  renderWorkspaceTabs();
+  notify(`"${entry.name}" moved to "${destination.name}".`);
+}
+
+/** Create an additional checklist inside the selected project. */
+async function createChecklistForProject(projectId) {
+  const project = projectStore.projects.find(entry => entry.id === projectId);
+  if (!project) return;
+
+  const existingNames = (project.resources || [])
+    .filter(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)
+    .map(resource => ({ name: resource.title || "" }));
+  const suggestedName = nextChecklistName(existingNames, DEFAULT_CHECKLIST_NAME);
+  const enteredName = prompt(`Name this checklist in "${project.name}":`, suggestedName);
+  if (enteredName === null) return;
+
+  const name = enteredName.trim().slice(0, 60);
+  if (!name) return notify("Enter a name for the checklist.");
+
+  try {
+    await createPersonalChecklist(name, project.id);
+    notify(`"${name}" added to "${project.name}".`);
+  } catch (error) {
+    notify("Could not create checklist: " + error.message);
+  }
+}
+
+/** Rename a project without affecting any checklist content. */
+async function renameProject(projectId) {
+  const project = projectStore.projects.find(entry => entry.id === projectId);
+  if (!project) return;
+
+  const enteredName = prompt("Rename project:", project.name);
+  if (enteredName === null) return;
+  const name = enteredName.trim().slice(0, 60);
+  if (!name) return notify("Enter a project name.");
+
+  project.name = name;
+  project.updatedAt = Date.now();
+  await saveProjectIndex();
+  renderWorkspaceTabs();
+  notify("Project renamed.");
+}
+
+/**
+ * Delete only the project container. Its checklists and other resources are
+ * moved to another project, so this action never deletes feature content.
+ */
+async function deleteProject(projectId) {
+  const project = projectStore.projects.find(entry => entry.id === projectId);
+  if (!project) return;
+
+  if (!confirm(`Delete the project "${project.name}"? Its checklists will be moved to another project, not deleted.`)) {
+    return;
+  }
+
+  const wasActiveProject = activeProjectId === projectId;
+  let remaining = projectStore.projects.filter(entry => entry.id !== projectId);
+  if (!remaining.length) {
+    remaining = [createProjectRecord(DEFAULT_PROJECT_NAME)];
+  }
+
+  const destination = remaining[0];
+  if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) {
+    destination.collapsed = false;
+  }
+  for (const resource of project.resources || []) {
+    const alreadyThere = destination.resources.some(entry =>
+      entry.type === resource.type &&
+      entry.sourceId === resource.sourceId &&
+      entry.sourceKind === resource.sourceKind
+    );
+    if (!alreadyThere) destination.resources.push({ ...resource });
+  }
+
+  projectStore.projects = remaining;
+  if (wasActiveProject || !remaining.some(entry => entry.id === activeProjectId)) {
+    activeProjectId = destination.id;
+  }
+  projectStore.activeProjectId = activeProjectId;
+  await saveProjectIndex();
+  renderWorkspaceTabs();
+  notify(`"${project.name}" deleted. Its contents remain in "${destination.name}".`);
+}
+
 /** Remove a globally deleted shared checklist from this account's private tab index. */
 async function removeSharedChecklistFromAccount(id) {
   if (sharedChecklistRemovalsInProgress.has(id)) return;
@@ -595,9 +941,15 @@ async function removeSharedChecklistFromAccount(id) {
   try {
     workspaceEntries = workspaceEntries.filter(item => item.id !== id);
     closedTabIds.delete(checklistTabKey("shared", id));
+    removeProjectResource(projectStore, {
+      type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+      sourceId: id,
+      sourceKind: "shared"
+    });
     await Promise.all([
       saveAccountIndex(cloudUser, { workspaces: workspaceEntries }),
-      saveClosedTabIds(cloudUser)
+      saveClosedTabIds(cloudUser),
+      saveProjectIndex()
     ]);
 
     if (activeWorkspaceId === id) {
@@ -672,8 +1024,14 @@ async function permanentlyDeleteChecklist(kind, id) {
     await deleteDoc(doc(db, "users", cloudUser.uid, "checklist", id));
     personalChecklistEntries = personalChecklistEntries.filter(item => item.id !== id);
     closedTabIds.delete(checklistTabKey("personal", id));
+    removeProjectResource(projectStore, {
+      type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+      sourceId: id,
+      sourceKind: "personal"
+    });
     await savePersonalChecklistEntries(cloudUser);
     await saveClosedTabIds(cloudUser);
+    await saveProjectIndex();
 
     if (wasActive) {
       const remaining = getChecklistEntries();
@@ -690,6 +1048,12 @@ async function permanentlyDeleteChecklist(kind, id) {
     }
   } else {
     localChecklistStore.checklists = localChecklistStore.checklists.filter(item => item.id !== id);
+    removeProjectResource(projectStore, {
+      type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+      sourceId: id,
+      sourceKind: "personal"
+    });
+    await saveProjectIndex();
     localClosedIds.delete(checklistTabKey("personal", id));
     localChecklistStore.closedIds = [...localClosedIds];
 
@@ -706,10 +1070,21 @@ async function permanentlyDeleteChecklist(kind, id) {
       } else {
         const fresh = createChecklistRecord(DEFAULT_CHECKLIST_NAME);
         localChecklistStore.checklists.push(fresh);
+        const targetProject = projectStore.projects.find(project => project.id === activeProjectId) ||
+          projectStore.projects[0];
+        addProjectResource(projectStore, targetProject.id, createProjectResource({
+          type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+          sourceId: fresh.id,
+          sourceKind: "personal",
+          title: fresh.name
+        }));
         activeLocalChecklistId = fresh.id;
         localChecklistStore.activeId = fresh.id;
         data = fresh.items.map(normalizeItem);
       }
+
+      selectProjectForChecklist("personal", activeLocalChecklistId);
+      await saveProjectIndex();
     }
 
     saveLocalChecklistStore(localChecklistStore);
@@ -1754,23 +2129,42 @@ $("createAccountBtn").onclick = async () => {
   }
 };
 
-$("newChecklistBtn").onclick = async () => {
-  const entries = getChecklistEntries();
-  const personalEntries = entries.filter(entry => entry.kind === "personal");
-  const suggestedName = nextChecklistName(personalEntries, DEFAULT_CHECKLIST_NAME);
-  const enteredName = prompt("Name this checklist:", suggestedName);
+$("newProjectBtn").onclick = async () => {
+  const enteredName = prompt("Name this project:", "New project");
   if (enteredName === null) return;
-
   const name = enteredName.trim().slice(0, 60);
-  if (!name) return notify("Enter a name for the checklist.");
+  if (!name) return notify("Enter a name for the project.");
 
   try {
-    await createPersonalChecklist(name);
-    notify(`"${name}" created with the default moving checklist.`);
+    const project = createProjectRecord(name);
+    projectStore.projects.push(project);
+    activeProjectId = project.id;
+    await saveProjectIndex();
+    await createPersonalChecklist(DEFAULT_CHECKLIST_NAME, project.id);
+    notify(`"${name}" created with a new moving checklist.`);
   } catch (error) {
-    notify("Could not create checklist: " + error.message);
+    notify("Could not create project: " + error.message);
   }
 };
+
+$("toggleProjectSidebar").onclick = () => {
+  if (window.matchMedia("(max-width: 760px)").matches) {
+    const sidebar = $("projectSidebar");
+    const backdrop = $("projectSidebarBackdrop");
+    const opening = !sidebar.classList.contains("mobile-open");
+    sidebar.classList.toggle("mobile-open", opening);
+    if (opening) backdrop.removeAttribute("hidden");
+    else backdrop.setAttribute("hidden", "");
+    $("toggleProjectSidebar").setAttribute("aria-expanded", String(opening));
+    return;
+  }
+
+  projectSidebarCollapsed = !projectSidebarCollapsed;
+  localStorage.setItem(PROJECT_SIDEBAR_COLLAPSED_KEY, String(projectSidebarCollapsed));
+  applyProjectSidebarLayout();
+};
+
+$("projectSidebarBackdrop").onclick = closeProjectSidebarOnMobile;
 
 $("deleteChecklistBtn").onclick = async () => {
   const kind = activeWorkspaceId ? "shared" : "personal";
@@ -1893,10 +2287,36 @@ $("signOutBtn").onclick = async () => {
       activeLocalChecklistId = localEntry.id;
       localChecklistStore.activeId = activeLocalChecklistId;
       saveLocalChecklistStore(localChecklistStore);
+
+      // Keep the browser-only project index consistent when a cloud checklist
+      // has to be materialized as a local copy during sign-out.
+      localProjectStore = normalizeProjectStore(
+        localProjectStore,
+        localChecklistStore.checklists.map(entry => ({
+          id: entry.id,
+          name: entry.name,
+          type: entry.type,
+          kind: "personal"
+        })),
+        createProjectResource({
+          type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+          sourceId: activeLocalChecklistId,
+          sourceKind: "personal"
+        })
+      );
+      localProjectStore.activeProjectId = findProjectForResource(localProjectStore, {
+        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
+        sourceId: activeLocalChecklistId,
+        sourceKind: "personal"
+      })?.id || localProjectStore.activeProjectId;
+      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(localProjectStore));
     }
 
     cloudUser = null;
     baseCloudItems = null;
+    projectStore = cloneProjectStore(localProjectStore);
+    activeProjectId = projectStore.activeProjectId;
+    renderWorkspaceTabs();
     await signOut(auth);
 
     // The signed-out view returns to the browser's personal checklist collection.
@@ -1921,6 +2341,9 @@ $("signOutBtn").onclick = async () => {
 // Load local data, save any starter-list additions, and draw the first view.
 setup();
 save();
+renderWorkspaceTabs();
+applyProjectSidebarLayout();
+void saveProjectIndex();
 render();
 setAuthControls(false);
 
@@ -2003,6 +2426,9 @@ if (PREVIEW_MODE) {
     cloudUser = null;
     cloudReady = false;
     baseCloudItems = null;
+    projectStore = cloneProjectStore(localProjectStore);
+    activeProjectId = projectStore.activeProjectId;
+    renderWorkspaceTabs();
 
     // A session timeout also returns to the browser-local personal list.
     const localFallback = localChecklistStore.checklists.find(
