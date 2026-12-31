@@ -204,6 +204,9 @@ async function saveNotebook() {
     ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
     : notebookRef(ownerUid);
   const write = saveQueue.catch(() => {}).then(async () => {
+    if (auth.currentUser?.uid !== ownerUid || signedInUser?.uid !== ownerUid) {
+      throw new Error("The signed-in account changed before this notebook save could finish.");
+    }
     if (!sharedProjectId) {
       await setDoc(reference, { ...snapshot, updatedAt: serverTimestamp() });
       return snapshot;
@@ -232,9 +235,10 @@ async function saveNotebook() {
   saveQueue = write;
   try {
     const saved = await write;
+    saveLocalProjectNotebook(saved, ownerUid);
+    if (auth.currentUser?.uid !== ownerUid || signedInUser?.uid !== ownerUid) return;
     notebook = saved;
     if (sharedProjectId) baseNotebook = normalizeProjectNotebook(saved, notebookId);
-    saveLocalProjectNotebook(saved, ownerUid);
     setStatus(sharedProjectId ? "Saved to shared project" : "Saved to your account");
   } finally {
     pendingSaves = Math.max(0, pendingSaves - 1);
