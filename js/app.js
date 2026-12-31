@@ -15,6 +15,8 @@ import {
   auth,
   db,
   doc,
+  collection,
+  getDocs,
   getDoc,
   setDoc,
   deleteDoc,
@@ -87,7 +89,7 @@ import {
 
 import { createDragController } from "./drag.js";
 
-import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
+import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, sharedProjectResourceRef, createSharedProject, loadSharedProject, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
 
 // -----------------------------------------------------------------------------
 // Shared application state and small DOM helpers
@@ -137,6 +139,8 @@ let cloudWriteInFlight = false;
 let cloudSaveError = null;
 let cloudSignOutInProgress = false;
 let activeWorkspaceId = localStorage.getItem(WORKSPACE_STORAGE_KEY) || null;
+let activeSharedProjectId = localStorage.getItem("apartmentMovingActiveSharedProjectId") || null;
+let activeSharedProjectChecklistId = localStorage.getItem("apartmentMovingActiveSharedProjectChecklistId") || null;
 let activePersonalChecklistId =
   localStorage.getItem(ACTIVE_PERSONAL_CHECKLIST_KEY) || "current";
 let workspaceEntries = [];
@@ -144,6 +148,7 @@ let personalChecklistEntries = [];
 let closedTabIds = new Set();
 let baseCloudItems = null;
 const sharedChecklistRemovalsInProgress = new Set();
+const sharedProjectSubscriptions = new Map();
 
 function readLocalProjectIndex() {
   try {
@@ -210,8 +215,14 @@ async function saveProjectIndex() {
   projectStore.activeProjectId = activeProjectId || projectStore.projects[0]?.id || null;
 
   if (cloudUser) {
+    // Shared project contents and metadata live in their own member-protected
+    // project documents. This account-private index stores only private projects.
+    const privateStore = cloneProjectStore({
+      ...projectStore,
+      projects: projectStore.projects.filter(project => !project.sharedProjectId)
+    });
     await setDoc(projectsIndexRef(cloudUser.uid), {
-      ...cloneProjectStore(projectStore),
+      ...privateStore,
       updatedAt: serverTimestamp()
     });
     return;
@@ -232,6 +243,7 @@ function clearNotebookSubscriptions() {
 }
 
 /** Load a notebook only when the user opens it, then listen for edits from other tabs/devices. */
+/** Load a notebook from its containing project, whether private or shared. */
 async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
   const owner = cloudUser?.uid || "local";
   if (notebookCacheOwner !== owner) {
@@ -243,28 +255,48 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
   if (notebookCache.has(notebookId)) return notebookCache.get(notebookId);
   if (notebookLoadPromises.has(notebookId)) return notebookLoadPromises.get(notebookId);
 
+  const containingProject = projectStore?.projects?.find(project =>
+    project.sharedProjectId && (project.resources || []).some(resource =>
+      resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
+    )
+  );
+  const sharedProjectId = containingProject?.sharedProjectId || null;
+
   const loading = (async () => {
     let saved = null;
     let remoteMissing = false;
-    if (cloudUser) {
+    if (cloudUser && sharedProjectId) {
+      const snapshot = await getDoc(sharedProjectResourceRef(db, sharedProjectId, notebookId));
+      if (snapshot.exists()) saved = snapshot.data()?.payload || null;
+      else remoteMissing = true;
+    } else if (cloudUser) {
       const snapshot = await getDoc(projectNotebookRef(cloudUser.uid, notebookId));
       if (snapshot.exists()) saved = snapshot.data();
       else remoteMissing = true;
     }
-    if (!saved) saved = loadLocalProjectNotebook(notebookId, cloudUser?.uid);
-    const notebook = normalizeProjectNotebook(
-      saved || { id: notebookId, title: fallbackTitle },
-      notebookId
-    );
+    // A missing shared resource must not be recreated from a private browser cache.
+    if (!saved && !sharedProjectId) saved = loadLocalProjectNotebook(notebookId, cloudUser?.uid);
+    const notebook = normalizeProjectNotebook(saved || { id: notebookId, title: fallbackTitle }, notebookId);
     notebookCache.set(notebookId, notebook);
     saveLocalProjectNotebook(notebook, cloudUser?.uid || null);
 
-    if (cloudUser) {
+    if (cloudUser && sharedProjectId) {
+      if (remoteMissing) throw new Error("This shared notebook is no longer available in the project.");
+      if (!notebookSubscriptions.has(notebookId)) {
+        const unsubscribe = onSnapshot(sharedProjectResourceRef(db, sharedProjectId, notebookId), snapshot => {
+          if (!snapshot.exists() || cloudUser?.uid !== owner) return;
+          const editor = $("projectList")?.querySelector(".project-notes-editor");
+          if (editor && editor.contains(document.activeElement)) return;
+          notebookCache.set(notebookId, normalizeProjectNotebook(snapshot.data()?.payload || {}, notebookId));
+          if (selectedNote?.notebookId === notebookId) renderWorkspaceTabs();
+        }, error => notify("Notebook sync failed: " + error.message));
+        notebookSubscriptions.set(notebookId, unsubscribe);
+      }
+    } else if (cloudUser) {
       if (remoteMissing) await saveProjectNotebook(notebookId);
       if (!notebookSubscriptions.has(notebookId)) {
-        const ownerUid = cloudUser.uid;
-        const unsubscribe = onSnapshot(projectNotebookRef(ownerUid, notebookId), snapshot => {
-          if (!snapshot.exists() || cloudUser?.uid !== ownerUid) return;
+        const unsubscribe = onSnapshot(projectNotebookRef(owner, notebookId), snapshot => {
+          if (!snapshot.exists() || cloudUser?.uid !== owner) return;
           const editor = $("projectList")?.querySelector(".project-notes-editor");
           if (editor && editor.contains(document.activeElement)) return;
           notebookCache.set(notebookId, normalizeProjectNotebook(snapshot.data(), notebookId));
@@ -276,14 +308,11 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
     return notebook;
   })();
   notebookLoadPromises.set(notebookId, loading);
-  try {
-    return await loading;
-  } finally {
-    notebookLoadPromises.delete(notebookId);
-  }
+  try { return await loading; }
+  finally { notebookLoadPromises.delete(notebookId); }
 }
 
-/** Save locally for browser continuity and to the signed-in account for sync. */
+/** Save notebook pages into the shared project resource path or private account path. */
 async function saveProjectNotebook(notebookId) {
   const notebook = notebookCache.get(notebookId);
   if (!notebook) return;
@@ -293,21 +322,25 @@ async function saveProjectNotebook(notebookId) {
   saveLocalProjectNotebook(snapshot, ownerUid);
   if (!ownerUid) return;
 
-  // Keep writes for this notebook in order if a page switch happens while a
-  // previous auto-save is still in flight.
-  const previousWrite = notebookWritePromises.get(notebookId) || Promise.resolve();
-  const write = previousWrite.catch(() => {}).then(() => setDoc(
-    projectNotebookRef(ownerUid, notebookId),
-    { ...snapshot, updatedAt: serverTimestamp() }
-  ));
-  notebookWritePromises.set(notebookId, write);
-  try {
-    await write;
-  } finally {
-    if (notebookWritePromises.get(notebookId) === write) notebookWritePromises.delete(notebookId);
-  }
-}
+  const containingProject = projectStore?.projects?.find(project =>
+    project.sharedProjectId && (project.resources || []).some(resource =>
+      resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
+    )
+  );
+  const sharedProjectId = containingProject?.sharedProjectId || null;
+  const reference = sharedProjectId
+    ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
+    : projectNotebookRef(ownerUid, notebookId);
+  const writeContent = sharedProjectId
+    ? { resourceType: "notes", title: snapshot.title, payload: snapshot, updatedAt: serverTimestamp(), schemaVersion: 1 }
+    : { ...snapshot, updatedAt: serverTimestamp() };
 
+  const previousWrite = notebookWritePromises.get(notebookId) || Promise.resolve();
+  const write = previousWrite.catch(() => {}).then(() => setDoc(reference, writeContent));
+  notebookWritePromises.set(notebookId, write);
+  try { await write; }
+  finally { if (notebookWritePromises.get(notebookId) === write) notebookWritePromises.delete(notebookId); }
+}
 function notebookResource(project, notebookId) {
   return (project?.resources || []).find(resource =>
     resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
