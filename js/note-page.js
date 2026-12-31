@@ -10,6 +10,8 @@ import {
   serverTimestamp
 } from "./firebase.js";
 
+import { sharedProjectRef, sharedProjectResourceRef } from "./workspaces.js";
+
 import {
   normalizeProjectNotebook,
   loadLocalProjectNotebook,
@@ -29,6 +31,7 @@ let unsubscribe = null;
 let pendingSaves = 0;
 let saveQueue = Promise.resolve();
 let loaded = false;
+let sharedProjectId = null;
 
 function setStatus(message, isError = false) {
   $("noteSaveState").textContent = message;
@@ -68,8 +71,26 @@ async function loadNotebook(user) {
 
   try {
     if (signedInUser) {
-      const snapshot = await getDoc(notebookRef(signedInUser.uid));
-      if (snapshot.exists()) {
+      let reference = notebookRef(signedInUser.uid);
+      let snapshot = null;
+      // A pop-out page uses the same project ID, so the shared project root
+      // determines whether the notebook is account-private or project-shared.
+      try {
+        const projectSnapshot = await getDoc(sharedProjectRef(db, projectId));
+        if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
+          sharedProjectId = projectId;
+          reference = sharedProjectResourceRef(db, sharedProjectId, notebookId);
+        }
+      } catch (error) {
+        if (error?.code !== "permission-denied") throw error;
+      }
+      snapshot = await getDoc(reference);
+      if (sharedProjectId) {
+        if (!snapshot.exists() || snapshot.data()?.resourceType !== "notes") {
+          throw new Error("This notebook is no longer available in the shared project.");
+        }
+        notebook = normalizeProjectNotebook(snapshot.data().payload || {}, notebookId);
+      } else if (snapshot.exists()) {
         notebook = normalizeProjectNotebook(snapshot.data(), notebookId);
       } else {
         notebook = normalizeProjectNotebook({ id: notebookId, title: "New notebook" }, notebookId);
@@ -77,9 +98,11 @@ async function loadNotebook(user) {
       }
 
       if (unsubscribe) unsubscribe();
-      unsubscribe = onSnapshot(notebookRef(signedInUser.uid), snapshotUpdate => {
+      unsubscribe = onSnapshot(reference, snapshotUpdate => {
         if (!snapshotUpdate.exists() || pendingSaves > 0) return;
-        const incoming = normalizeProjectNotebook(snapshotUpdate.data(), notebookId);
+        const incomingData = sharedProjectId ? snapshotUpdate.data()?.payload : snapshotUpdate.data();
+        if (!incomingData) return;
+        const incoming = normalizeProjectNotebook(incomingData, notebookId);
         const titleFocused = document.activeElement === $("notePageTitle");
         const contentFocused = document.activeElement === $("notePageContent");
         if (titleFocused || contentFocused) return;
@@ -116,10 +139,13 @@ async function saveNotebook() {
   // Serialize whole-notebook writes so an older blur save cannot finish after
   // a newer edit and replace it with stale content.
   pendingSaves += 1;
-  const write = saveQueue.catch(() => {}).then(() => setDoc(
-    notebookRef(ownerUid),
-    { ...snapshot, updatedAt: serverTimestamp() }
-  ));
+  const reference = sharedProjectId
+    ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
+    : notebookRef(ownerUid);
+  const payload = sharedProjectId
+    ? { resourceType: "notes", title: snapshot.title, payload: snapshot, updatedAt: serverTimestamp(), schemaVersion: 1 }
+    : { ...snapshot, updatedAt: serverTimestamp() };
+  const write = saveQueue.catch(() => {}).then(() => setDoc(reference, payload));
   saveQueue = write;
   try {
     await write;
