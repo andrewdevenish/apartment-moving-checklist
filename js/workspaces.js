@@ -273,20 +273,22 @@ export async function createSharedProject(db, user, name, resources = []) {
     try {
       const projectReference = sharedProjectRef(db, id);
       const projectSnapshot = await getDoc(projectReference);
-      if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
-        if (projectSnapshot.data()?.ownerUid !== user.uid) {
-          throw new Error("The incomplete project owner could not be verified.");
+      if (projectSnapshot.exists()) {
+        if (projectSnapshot.data()?.deleted !== true) {
+          if (projectSnapshot.data()?.ownerUid !== user.uid) {
+            throw new Error("The incomplete project owner could not be verified.");
+          }
+          await setDoc(projectReference, {
+            ...projectSnapshot.data(), deleted: true,
+            deletedAt: serverTimestamp(), updatedAt: serverTimestamp()
+          });
         }
-        await setDoc(projectReference, {
-          ...projectSnapshot.data(), deleted: true,
-          deletedAt: serverTimestamp(), updatedAt: serverTimestamp()
-        });
-      }
-      const resourcesSnapshot = await getDocs(sharedProjectResourcesRef(db, id));
-      for (let offset = 0; offset < resourcesSnapshot.docs.length; offset += 400) {
-        const batch = writeBatch(db);
-        for (const resource of resourcesSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
-        await batch.commit();
+        const resourcesSnapshot = await getDocs(sharedProjectResourcesRef(db, id));
+        for (let offset = 0; offset < resourcesSnapshot.docs.length; offset += 400) {
+          const batch = writeBatch(db);
+          for (const resource of resourcesSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+          await batch.commit();
+        }
       }
       await runTransaction(db, async transaction => {
         const checklistReference = checklistRef(db, id);
@@ -309,8 +311,27 @@ export async function createSharedProject(db, user, name, resources = []) {
         if (membership.exists()) transaction.delete(membershipReference);
       });
     } catch (cleanupError) {
-      // Preserve the original failure. A tombstoned container remains inaccessible
-      // to members and the owner can retry cleanup without reopening it.
+      // Preserve the original failure. If the project is already closed, add a
+      // private recovery entry so the owner can finish cleanup on the next load.
+      try {
+        const incomplete = await getDoc(sharedProjectRef(db, id));
+        if (incomplete.exists() && incomplete.data()?.deleted === true && incomplete.data()?.ownerUid === user.uid) {
+          await runTransaction(db, async transaction => {
+            const indexSnapshot = await transaction.get(indexReference);
+            const existing = indexSnapshot.exists() ? indexSnapshot.data() : {};
+            const entries = Array.isArray(existing.workspaces) ? existing.workspaces : [];
+            if (!entries.some(entry => entry?.id === id)) {
+              transaction.set(indexReference, {
+                ...existing,
+                workspaces: [...entries, { id, name: safeName, type: "project" }],
+                updatedAt: serverTimestamp()
+              });
+            }
+          });
+        }
+      } catch (recoveryError) {
+        // No safe recovery record could be written; leave the tombstone closed.
+      }
     }
     throw error;
   }
