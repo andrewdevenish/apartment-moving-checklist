@@ -231,7 +231,9 @@ export async function createSharedProject(db, user, name, resources = []) {
     });
     for (let offset = 0; offset < resources.length; offset += 400) {
       const batch = writeBatch(db);
-      for (const resource of resources.slice(offset, offset + 400)) {
+      const chunk = resources.slice(offset, offset + 400);
+      for (let index = 0; index < chunk.length; index += 1) {
+        const resource = chunk[index];
         const resourceId = String(resource?.id || "");
         const toolType = String(resource?.toolType || "");
         if (!/^[A-Za-z0-9_-]{1,128}$/.test(resourceId) ||
@@ -243,7 +245,7 @@ export async function createSharedProject(db, user, name, resources = []) {
         batch.set(sharedProjectResourceRef(db, id, resourceId), {
           resourceType: toolType,
           title: String(resource.title || content.name || content.title || toolType).slice(0, 120),
-          payload: content, updatedAt: serverTimestamp(), schemaVersion: 1
+          order: offset + index, payload: content, updatedAt: serverTimestamp(), schemaVersion: 1
         });
       }
       await batch.commit();
@@ -313,6 +315,7 @@ export async function loadSharedProject(db, projectId) {
     resources: resourcesSnapshot.docs
       .filter(snapshot => snapshot.data()?.deleted !== true)
       .map(snapshot => ({ id: snapshot.id, ...snapshot.data() }))
+      .sort((first, second) => Number(first.order ?? 0) - Number(second.order ?? 0))
   };
 }
 
