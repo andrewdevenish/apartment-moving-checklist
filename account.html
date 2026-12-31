@@ -20,6 +20,12 @@
     .account-danger{border-color:#c62836;color:#fff;background:#c62836}
     .account-danger:hover{background:#a91f2b;color:#fff}
     .account-page a{color:var(--blue)}
+    .account-verify-dialog{width:min(440px,calc(100% - 28px));border:1px solid var(--line);border-radius:15px;padding:22px;box-shadow:var(--shadow)}
+    .account-verify-dialog::backdrop{background:rgba(5,15,30,.68)}
+    .account-verify-dialog h2{margin:0 0 8px}
+    .account-verify-dialog label{display:block;font-weight:650;margin:14px 0 6px}
+    .account-verify-dialog input{width:100%;box-sizing:border-box}
+    .account-verify-actions{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
     .account-provider{font-size:13px;color:var(--muted);margin-top:8px}
     @media(max-width:600px){.account-page-header{align-items:flex-start;flex-direction:column}.account-card{padding:18px}}
   </style>
@@ -49,6 +55,14 @@
       </div>
     </section>
 
+    <section class="account-card" id="addPasswordCard" hidden>
+      <h2>Add email and password sign-in</h2>
+      <p>Set a password for this same account. You can then sign in without Google and disconnect Google if you choose.</p>
+      <label for="newAccountPassword">New password</label>
+      <input class="cloud-auth-input" id="newAccountPassword" type="password" autocomplete="new-password" placeholder="At least eight characters" minlength="8" required>
+      <button class="btn" id="addPasswordAction" type="button">Add password sign-in</button>
+    </section>
+
     <section class="account-card" id="passwordCard" hidden>
       <h2>Password</h2>
       <p>Send a secure password-reset link to your account email. Your password is never displayed or stored by this website.</p>
@@ -63,10 +77,22 @@
 
     <section class="account-card" id="deleteCard" hidden>
       <h2>Delete account</h2>
-      <p>Deleting your account permanently removes your personal cloud checklists and account records. Shared checklists you own are deleted for everyone. Shared checklists you joined remain available to their other members.</p>
+      <p>Deleting your account permanently removes your personal cloud checklists and account records, as well as checklist copies stored in this browser. It cannot erase local copies on your other devices or browsers; clear those separately. Shared checklists you own are deleted for everyone. Shared checklists you joined remain available to their other members.</p>
       <button class="btn account-danger" id="deleteAccount" type="button">Permanently delete my account</button>
     </section>
   </main>
+  <dialog class="account-verify-dialog" id="deleteVerificationDialog" aria-labelledby="deleteVerificationTitle">
+    <form id="deleteVerificationForm">
+      <h2 id="deleteVerificationTitle">Confirm your password</h2>
+      <p class="small">Enter your current password to verify your identity before deleting this account.</p>
+      <label for="deleteVerificationPassword">Current password</label>
+      <input class="cloud-auth-input" id="deleteVerificationPassword" type="password" autocomplete="current-password" required>
+      <div class="account-verify-actions">
+        <button class="btn" id="cancelDeleteVerification" type="button">Cancel</button>
+        <button class="btn account-danger" type="submit">Verify identity</button>
+      </div>
+    </form>
+  </dialog>
   <script type="module" src="./js/account.js"></script>
 </body>
 </html>
