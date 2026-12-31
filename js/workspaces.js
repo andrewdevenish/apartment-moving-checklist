@@ -205,7 +205,7 @@ export function sharedProjectResourceRef(db, projectId, resourceId) {
  */
 export async function createSharedProject(db, user, name, resources = []) {
   if (!user?.uid) throw new Error("Sign in before sharing a project.");
-  if (!Array.isArray(resources) || resources.length > 400) {
+  if (!Array.isArray(resources) || resources.length > 5000) {
     throw new Error("This project has too many resources to share in one operation.");
   }
   const id = crypto.randomUUID();
