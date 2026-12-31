@@ -322,7 +322,9 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
     project.sharedProjectId && (project.resources || []).some(resource =>
       resource.type === PROJECT_RESOURCE_TYPES.NOTES && resource.sourceId === notebookId
     )
-  );
+  ) || (selectedNote?.notebookId === notebookId
+    ? projectStore?.projects?.find(project => project.id === selectedNote.projectId && project.sharedProjectId)
+    : null);
   const sharedProjectId = containingProject?.sharedProjectId || null;
 
   const loading = (async () => {
@@ -353,15 +355,17 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
     if (cloudUser && sharedProjectId) {
       if (!notebookSubscriptions.has(notebookId)) {
         const unsubscribe = onSnapshot(sharedProjectResourceRef(db, sharedProjectId, notebookId), snapshot => {
-          if (!snapshot.exists() || cloudUser?.uid !== owner) return;
-          if (snapshot.data()?.deleted === true) {
+          if (cloudUser?.uid !== owner) return;
+          if (!snapshot.exists() || snapshot.data()?.deleted === true) {
             clearTimeout(notebookSaveTimers.get(notebookId));
             notebookSaveTimers.delete(notebookId);
             notebookCache.delete(notebookId);
             notebookBaseSnapshots.delete(notebookId);
+            const pendingWrite = notebookWritePromises.get(notebookId);
+            if (pendingWrite) void pendingWrite.catch(() => {});
             removeLocalProjectNotebook(notebookId);
             if (selectedNote?.notebookId === notebookId) selectedNote = null;
-            notify("This notebook was deleted from the shared project.");
+            notify("This notebook was removed from the shared project.");
             renderWorkspaceTabs();
             return;
           }
