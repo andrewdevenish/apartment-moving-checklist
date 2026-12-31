@@ -1739,21 +1739,21 @@ dialog::backdrop {
   font-size:9px;
   font-weight:750;
 }
-/* Compact summary tray shown beneath the currently selected checklist. */
+/* Compact summary sits below the checklist action row, never inside its flex layout. */
 .project-checklist-summary {
   display:grid;
   grid-template-columns:1fr 1fr;
   gap:7px;
-  margin:0 5px 7px 28px;
-  padding:8px 9px;
+  margin:3px 5px 7px 17px;
+  padding:8px 10px;
   border:1px solid rgba(162,226,255,.2);
   border-radius:8px;
   background:rgba(3,15,31,.42);
 }
 .project-checklist-stat {
   display:flex;
-  flex-direction:column;
-  gap:2px;
+  align-items:baseline;
+  gap:6px;
   min-width:0;
 }
 .project-checklist-stat + .project-checklist-stat {
@@ -1761,6 +1761,7 @@ dialog::backdrop {
   border-left:1px solid rgba(162,226,255,.16);
 }
 .project-checklist-stat-value {
+  flex:0 0 auto;
   color:#fff;
   font-size:15px;
   font-weight:800;
@@ -1773,6 +1774,29 @@ dialog::backdrop {
   font-weight:700;
   letter-spacing:.035em;
   text-transform:uppercase;
+}
+@media(max-width:760px) {
+  .project-resource-select {
+    gap:6px;
+    padding-right:3px;
+  }
+  .project-resource-move,
+  .project-resource-close {
+    width:27px;
+    height:32px;
+    flex-basis:27px;
+  }
+  .project-checklist-summary {
+    grid-template-columns:minmax(0,1fr);
+    gap:5px;
+    margin:3px 5px 9px 17px;
+    padding:8px 10px;
+  }
+  .project-checklist-stat + .project-checklist-stat {
+    padding:5px 0 0;
+    border-top:1px solid rgba(162,226,255,.16);
+    border-left:0;
+  }
 }
 .project-resource-close {
   width:24px;
