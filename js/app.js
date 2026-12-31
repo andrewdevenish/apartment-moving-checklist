@@ -1268,7 +1268,27 @@ async function createPersonalChecklist(name, requestedProjectId = activeProjectI
   const targetProject = projectStore.projects.find(project => project.id === requestedProjectId) ||
     projectStore.projects[0];
 
-  if (cloudUser) {
+  if (cloudUser && targetProject.sharedProjectId) {
+    await waitForCloudSave();
+    const sharedResourceId = record.id;
+    await setDoc(sharedProjectResourceRef(db, targetProject.sharedProjectId, sharedResourceId), {
+      resourceType: "checklist",
+      title: record.name,
+      payload: { items: record.items, name: record.name, type: record.type },
+      updatedAt: serverTimestamp(), schemaVersion: 1
+    });
+    addProjectResource(projectStore, targetProject.id, createProjectResource({
+      type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: sharedResourceId, sourceKind: "project", title: record.name
+    }));
+    activeProjectId = targetProject.id;
+    activeWorkspaceId = null;
+    activeSharedProjectId = targetProject.sharedProjectId;
+    activeSharedProjectChecklistId = sharedResourceId;
+    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    localStorage.setItem("apartmentMovingActiveSharedProjectId", activeSharedProjectId);
+    localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+    await connectCloud(cloudUser);
+  } else if (cloudUser) {
     await waitForCloudSave();
     await setDoc(doc(db, "users", cloudUser.uid, "checklist", record.id), {
       items: record.items,
@@ -1323,6 +1343,127 @@ async function createPersonalChecklist(name, requestedProjectId = activeProjectI
   }
 }
 
+
+/** Copy a private project and its current checklist/notebook contents into a new shared project. */
+async function shareProject(projectId) {
+  if (!cloudUser || !cloudReady) return notify("Sign in and wait for cloud sync before sharing a project.");
+  const sourceProject = projectStore.projects.find(project => project.id === projectId && !project.sharedProjectId);
+  if (!sourceProject) return notify("Only a private project can be shared this way.");
+  if (!window.confirm(`Share a complete copy of "${sourceProject.name}"? All checklists and notebooks in it, including item details, costs, notes, and notebook pages, will become accessible to everyone invited. Your original private project and its data will remain as a separate private copy.`)) return;
+
+  try {
+    await waitForCloudSave();
+    await flushPendingNotebookSaves();
+    const resources = [];
+    for (const resource of sourceProject.resources || []) {
+      let content = {};
+      if (resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST) {
+        const reference = resource.sourceKind === "shared"
+          ? checklistRef(db, resource.sourceId)
+          : resource.sourceKind === "personal"
+            ? doc(db, "users", cloudUser.uid, "checklist", resource.sourceId)
+            : null;
+        if (!reference) throw new Error("A checklist in this project could not be safely copied.");
+        const snapshot = await getDoc(reference);
+        if (!snapshot.exists() || snapshot.data()?.deleted === true) throw new Error(`Checklist "${resource.title || "Untitled"}" is unavailable. Nothing was shared.`);
+        const saved = snapshot.data();
+        content = { items: Array.isArray(saved.items) ? saved.items.map(item => ({ ...item })) : [], name: String(saved.name || resource.title || DEFAULT_CHECKLIST_NAME), type: saved.type || DEFAULT_CHECKLIST_TYPE };
+      } else if (resource.type === PROJECT_RESOURCE_TYPES.NOTES) {
+        if (resource.sourceKind !== "personal") throw new Error("A notebook in this project could not be safely copied.");
+        const snapshot = await getDoc(projectNotebookRef(cloudUser.uid, resource.sourceId));
+        const saved = snapshot.exists() ? snapshot.data() : loadLocalProjectNotebook(resource.sourceId, cloudUser.uid);
+        if (!saved) throw new Error(`Notebook "${resource.title || "Untitled"}" is unavailable. Nothing was shared.`);
+        content = normalizeProjectNotebook(saved, resource.sourceId);
+      } else {
+        throw new Error(`The "${resource.type}" feature does not yet have a safe sharing adapter. No project data was shared.`);
+      }
+      resources.push({ id: crypto.randomUUID(), toolType: resource.type, title: resource.title || content.name || content.title || resource.type, content });
+    }
+
+    const sharedId = await createSharedProject(db, cloudUser, sourceProject.name, resources);
+    const remote = await loadSharedProject(db, sharedId);
+    if (!remote) throw new Error("The new shared project could not be verified after creation.");
+    const sharedProject = {
+      id: sharedId, name: remote.name, createdAt: Date.now(), updatedAt: Date.now(), collapsed: false,
+      sharedProjectId: sharedId, ownerUid: cloudUser.uid,
+      resources: (remote.resources || []).map(resource => ({
+        id: `${resource.resourceType}:project:${resource.id}`, type: resource.resourceType,
+        sourceId: resource.id, sourceKind: "project",
+        title: String(resource.title || resource.payload?.name || resource.id).slice(0, 120), createdAt: Date.now()
+      }))
+    };
+    sourceProject.collapsed = true;
+    projectStore.projects.push(sharedProject);
+    workspaceEntries = workspaceEntries.filter(entry => entry.id !== sharedId);
+    workspaceEntries.push({ id: sharedId, name: sourceProject.name, type: "project" });
+    await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
+    activeProjectId = sharedId;
+    activeSharedProjectId = sharedId;
+    activeSharedProjectChecklistId = sharedProject.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)?.sourceId || null;
+    activeWorkspaceId = null;
+    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    localStorage.setItem("apartmentMovingActiveSharedProjectId", sharedId);
+    if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+    else localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    subscribeToSharedProject(sharedId, cloudUser.uid);
+    await saveProjectIndex();
+    renderWorkspaceTabs();
+    if (activeSharedProjectChecklistId) await connectCloud(cloudUser);
+    else { cloudReady = true; updateWorkspaceControls(); }
+    notify(`"${sourceProject.name}" was shared. Your original remains private.`);
+  } catch (error) {
+    notify("Could not share project: " + error.message);
+  }
+}
+
+/** Create a project-wide invitation link using the existing single-use invite system. */
+async function copyProjectInvitation(projectId) {
+  if (!cloudUser) return notify("Sign in before inviting someone to a project.");
+  if (!projectStore.projects.some(entry => entry.sharedProjectId === projectId)) return notify("That shared project is no longer available.");
+  try {
+    const token = await createInvite(db, cloudUser, projectId);
+    const link = location.origin + location.pathname + "#join=" + token;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+      notify("Seven-day project invitation copied. Send it only to the intended person.");
+    } else {
+      prompt("Copy this seven-day project invitation and share it with the intended person:", link);
+    }
+  } catch (error) { notify("Could not create project invitation: " + error.message); }
+}
+
+/** Remove this account from a deleted or revoked shared project. */
+async function removeSharedProjectFromAccount(projectId) {
+  const membershipReference = memberRef(db, projectId, cloudUser.uid);
+  try {
+    await runTransaction(db, async transaction => {
+      const householdReference = doc(db, "households", projectId);
+      const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
+      if (!membership.exists()) return;
+      if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+        transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
+      }
+      transaction.delete(membershipReference);
+    });
+  } catch (error) { notify("Project access was removed, but membership cleanup could not finish: " + error.message); }
+  clearSharedProjectSubscriptions();
+  projectStore.projects = projectStore.projects.filter(entry => entry.sharedProjectId !== projectId);
+  workspaceEntries = workspaceEntries.filter(entry => entry.id !== projectId);
+  await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
+  if (activeSharedProjectId === projectId) {
+    activeSharedProjectId = null;
+    activeSharedProjectChecklistId = null;
+    localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+    localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+    if (cloudUnsubscribe) { cloudUnsubscribe(); cloudUnsubscribe = null; }
+    cloudReady = false;
+    await saveProjectIndex();
+    await connectCloud(cloudUser);
+  } else {
+    await saveProjectIndex();
+    renderWorkspaceTabs();
+  }
+}
 
 /** Move a checklist reference between projects without changing its contents. */
 async function moveChecklistToProject(kind, id) {
