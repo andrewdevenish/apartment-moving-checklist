@@ -211,17 +211,12 @@ export async function createSharedProject(db, user, name, resources = []) {
   const id = crypto.randomUUID();
   const safeName = String(name || "New project").trim().slice(0, 60) || "New project";
   const indexReference = doc(db, "users", user.uid, "workspaces", "index");
-  await runTransaction(db, async transaction => {
-    const snapshot = await transaction.get(indexReference);
-    const existing = snapshot.exists() ? snapshot.data() : {};
-    const entries = Array.isArray(existing.workspaces) ? existing.workspaces : [];
-    const nextEntries = entries.filter(entry => entry && entry.id !== id);
-    nextEntries.push({ id, name: safeName, type: "project" });
-    transaction.set(indexReference, { ...existing, workspaces: nextEntries, updatedAt: serverTimestamp() });
-    transaction.set(householdRef(db, id), {
-      ownerUid: user.uid, name: safeName, createdAt: serverTimestamp(),
-      schemaVersion: 1, memberCount: 1
-    });
+
+  // Create the household shell first. The project is not discoverable by other
+  // members until the complete resource copy has succeeded and the owner index is written.
+  await setDoc(householdRef(db, id), {
+    ownerUid: user.uid, name: safeName, createdAt: serverTimestamp(),
+    schemaVersion: 1, memberCount: 1
   });
   try {
     await setDoc(memberRef(db, id, user.uid), { role: "owner", joinedAt: serverTimestamp() });
@@ -229,7 +224,7 @@ export async function createSharedProject(db, user, name, resources = []) {
       ownerUid: user.uid, name: safeName, createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(), schemaVersion: 1, deleted: false
     });
-    // Existing invitation rules require this empty marker; it contains no user checklist data.
+    // Existing invitation rules require this empty checklist marker. It contains no checklist content.
     await setDoc(checklistRef(db, id), {
       items: [], name: safeName, type: "project-container", projectContainer: true,
       updatedAt: serverTimestamp(), schemaVersion: 1
@@ -253,13 +248,56 @@ export async function createSharedProject(db, user, name, resources = []) {
       }
       await batch.commit();
     }
+
+    // Publish the membership index entry last, only after every resource is present.
+    await runTransaction(db, async transaction => {
+      const snapshot = await transaction.get(indexReference);
+      const existing = snapshot.exists() ? snapshot.data() : {};
+      const entries = Array.isArray(existing.workspaces) ? existing.workspaces : [];
+      const nextEntries = entries.filter(entry => entry && entry.id !== id);
+      nextEntries.push({ id, name: safeName, type: "project" });
+      transaction.set(indexReference, { ...existing, workspaces: nextEntries, updatedAt: serverTimestamp() });
+    });
     return id;
   } catch (error) {
-    // A partial project is tombstoned before the failure is reported.
-    await setDoc(sharedProjectRef(db, id), {
-      ownerUid: user.uid, name: safeName, deleted: true,
-      createdAt: serverTimestamp(), updatedAt: serverTimestamp(), schemaVersion: 1
-    });
+    // Remove any partial resources and tombstone the container before reporting failure.
+    try {
+      const projectSnapshot = await getDoc(sharedProjectRef(db, id));
+      if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
+        const resourcesSnapshot = await getDocs(sharedProjectResourcesRef(db, id));
+        for (let offset = 0; offset < resourcesSnapshot.docs.length; offset += 400) {
+          const batch = writeBatch(db);
+          for (const resource of resourcesSnapshot.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+          await batch.commit();
+        }
+      }
+      await runTransaction(db, async transaction => {
+        const projectReference = sharedProjectRef(db, id);
+        const checklistReference = checklistRef(db, id);
+        const householdReference = householdRef(db, id);
+        const membershipReference = memberRef(db, id, user.uid);
+        const [project, checklist, household, membership] = await Promise.all([
+          transaction.get(projectReference), transaction.get(checklistReference),
+          transaction.get(householdReference), transaction.get(membershipReference)
+        ]);
+        if (project.exists() && project.data()?.deleted !== true) {
+          transaction.update(projectReference, { deleted: true, deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        }
+        if (household.exists() && household.data().ownerUid === user.uid) {
+          if (!checklist.exists() || checklist.data()?.deleted !== true) {
+            transaction.set(checklistReference, {
+              items: [], name: "Deleted shared checklist", deleted: true,
+              deletedAt: serverTimestamp(), updatedAt: serverTimestamp(), schemaVersion: 1
+            });
+          }
+          const oldCount = Number.isInteger(household.data().memberCount) ? household.data().memberCount : 1;
+          transaction.update(householdReference, { ownerUid: null, name: "Deleted shared checklist", memberCount: Math.max(0, oldCount - (membership.exists() ? 1 : 0)) });
+        }
+        if (membership.exists()) transaction.delete(membershipReference);
+      });
+    } catch (cleanupError) {
+      // Preserve the original failure; an orphaned tombstone is still inaccessible without membership.
+    }
     throw error;
   }
 }
