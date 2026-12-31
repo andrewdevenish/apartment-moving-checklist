@@ -1469,6 +1469,7 @@ async function removeSharedProjectFromAccount(projectId) {
 async function moveChecklistToProject(kind, id) {
   const entry = getChecklistEntries().find(item => item.kind === kind && item.id === id);
   if (!entry) return;
+  if (kind === "project") return notify("A checklist must stay inside its shared project.");
 
   const resource = createProjectResource({
     type: PROJECT_RESOURCE_TYPES.CHECKLIST,
@@ -1647,7 +1648,7 @@ async function createNotebookForProject(projectId) {
   addProjectResource(projectStore, projectId, createProjectResource({
     type: PROJECT_RESOURCE_TYPES.NOTES,
     sourceId: notebook.id,
-    sourceKind: "personal",
+    sourceKind: project.sharedProjectId ? "project" : "personal",
     title: notebook.title
   }));
   activeProjectId = projectId;
@@ -1717,6 +1718,7 @@ async function moveProjectNotebook(projectId, notebookId) {
   const source = projectStore.projects.find(entry => entry.id === projectId);
   const resource = notebookResource(source, notebookId);
   if (!source || !resource) return;
+  if (source.sharedProjectId) return notify("A notebook must stay inside its shared project.");
   const destinations = projectStore.projects.filter(project =>
     project.id !== projectId &&
     (project.resources || []).filter(entry => entry.type === PROJECT_RESOURCE_TYPES.NOTES).length < MAX_NOTEBOOKS_PER_PROJECT
@@ -1761,9 +1763,13 @@ async function deleteProjectNotebook(projectId, notebookId) {
   removeProjectResource(projectStore, {
     type: PROJECT_RESOURCE_TYPES.NOTES,
     sourceId: notebookId,
-    sourceKind: "personal"
+    sourceKind: project.sharedProjectId ? "project" : "personal"
   });
-  if (cloudUser) await deleteDoc(projectNotebookRef(cloudUser.uid, notebookId));
+  if (cloudUser && project.sharedProjectId) {
+    await deleteDoc(sharedProjectResourceRef(db, project.sharedProjectId, notebookId));
+  } else if (cloudUser) {
+    await deleteDoc(projectNotebookRef(cloudUser.uid, notebookId));
+  }
   if (selectedNote?.notebookId === notebookId) selectedNote = null;
   await saveProjectIndex();
   renderWorkspaceTabs();
