@@ -1941,6 +1941,9 @@ async function permanentlyDeleteChecklist(kind, id) {
 /** Return the Firestore document belonging to the active personal or shared checklist. */
 
 function cloudDocument() {
+  if (activeSharedProjectId && activeSharedProjectChecklistId) {
+    return sharedProjectResourceRef(db, activeSharedProjectId, activeSharedProjectChecklistId);
+  }
   return activeWorkspaceId
     ? checklistRef(db, activeWorkspaceId)
     : doc(db, "users", cloudUser.uid, "checklist", activePersonalChecklistId || "current");
@@ -2054,43 +2057,50 @@ async function connectCloud(user) {
   );
 
   try {
+    if (activeSharedProjectId) {
+      const [membership, projectSnapshot] = await Promise.all([
+        getDoc(memberRef(db, activeSharedProjectId, user.uid)),
+        getDoc(sharedProjectRef(db, activeSharedProjectId))
+      ]);
+      if (!membership.exists() || !projectSnapshot.exists() || projectSnapshot.data()?.deleted === true) {
+        await removeSharedProjectFromAccount(activeSharedProjectId);
+        return;
+      }
+    }
     if (activeWorkspaceId) {
       const membership = await getDoc(memberRef(db, activeWorkspaceId, user.uid));
-      if (!membership.exists()) {
-        activeWorkspaceId = null;
-        localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-      }
+      if (!membership.exists()) { activeWorkspaceId = null; localStorage.removeItem(WORKSPACE_STORAGE_KEY); }
     }
     await loadWorkspaceEntries(user);
     updateWorkspaceControls();
     const reference = cloudDocument();
     const firstSnapshot = await getDoc(reference);
+    const projectChecklist = Boolean(activeSharedProjectId && activeSharedProjectChecklistId);
 
     if (activeWorkspaceId && (!firstSnapshot.exists() || firstSnapshot.data()?.deleted === true)) {
       const deletedId = activeWorkspaceId;
       await removeSharedChecklistFromAccount(deletedId);
       return;
     }
+    if (projectChecklist && (!firstSnapshot.exists() || firstSnapshot.data()?.resourceType !== "checklist")) {
+      throw new Error("This checklist resource is no longer available in the shared project.");
+    }
 
     if (!firstSnapshot.exists()) {
-      // The first signed-in device seeds the account. Use the device with the
-      // most up-to-date local checklist when setting up cloud sync for the first time.
+      if (projectChecklist) throw new Error("The shared project checklist could not be found. It was not recreated.");
       await setDoc(reference, {
         items: data,
         name: activeWorkspaceId
           ? (workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist")
           : (personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME),
-        type: DEFAULT_CHECKLIST_TYPE,
-        updatedAt: serverTimestamp(),
-        schemaVersion: 1
+        type: DEFAULT_CHECKLIST_TYPE, updatedAt: serverTimestamp(), schemaVersion: 1
       });
-
       baseCloudItems = data.map(item => ({ ...item }));
       cloudReady = true;
-      setCloudStatus(activeWorkspaceId ? "Shared planner is ready" : "Cloud sync is on", activeWorkspaceId ? "This household checklist is shared with its members." : "Your personal cloud checklist is ready.", "Synced");
+      setCloudStatus(activeWorkspaceId ? "Legacy shared checklist is ready" : "Cloud sync is on", activeWorkspaceId ? "This older shared checklist remains available." : "Your personal cloud checklist is ready.", "Synced");
     } else {
-      const remoteItems = firstSnapshot.data().items;
-
+      const savedRecord = firstSnapshot.data();
+      const remoteItems = projectChecklist ? savedRecord.payload?.items : savedRecord.items;
       if (Array.isArray(remoteItems)) {
         applyingCloud = true;
         data = remoteItems.map(normalizeItem);
@@ -2099,13 +2109,9 @@ async function connectCloud(user) {
         render();
         applyingCloud = false;
       }
-
       cloudReady = true;
-      setCloudStatus(
-        "Cloud sync is on",
-        "Your checklist is loaded from your account and will update across signed-in devices.",
-        "Synced"
-      );
+      setCloudStatus(projectChecklist ? "Shared project is synced" : "Cloud sync is on",
+        projectChecklist ? "Checklist changes are shared with every member of this project." : "Your checklist is loaded and will update across signed-in devices.", "Synced");
     }
 
     cloudUnsubscribe = onSnapshot(
@@ -2115,9 +2121,18 @@ async function connectCloud(user) {
           void removeSharedChecklistFromAccount(activeWorkspaceId);
           return;
         }
+        if (activeSharedProjectId && !snapshot.exists()) {
+          notify("This checklist was removed from the shared project.");
+          const project = projectStore.projects.find(entry => entry.sharedProjectId === activeSharedProjectId);
+          const nextChecklist = project?.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId !== activeSharedProjectChecklistId);
+          if (nextChecklist) void switchChecklist("project", nextChecklist.sourceId, activeSharedProjectId);
+          else { activeSharedProjectChecklistId = null; localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId"); cloudReady = false; }
+          return;
+        }
         if (!snapshot.exists()) return;
 
-        const remoteItems = snapshot.data().items;
+        const savedRecord = snapshot.data();
+        const remoteItems = activeSharedProjectId ? savedRecord.payload?.items : savedRecord.items;
         if (!Array.isArray(remoteItems)) return;
 
         const normalizedRemote = remoteItems.map(normalizeItem);
