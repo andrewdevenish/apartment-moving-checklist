@@ -126,11 +126,10 @@ async function loadNotebook(user) {
         renderNotebook();
       }, error => {
         if (sharedProjectId && error?.code === "permission-denied") {
-          sharedNotebookDeleted = true;
           loaded = false;
           $("notePageTitle").disabled = true;
           $("notePageContent").disabled = true;
-          setStatus("You no longer have access to this shared project.", true);
+          setStatus("Shared project access could not be verified. Your browser copy is retained; reload to retry.", true);
           return;
         }
         setStatus("Cloud sync unavailable: " + error.message, true);
