@@ -225,7 +225,6 @@ service cloud.firestore {
 
         allow update: if documentId == 'current'
           && isActiveSharedProject(householdId)
-          && request.auth.uid == resource.data.ownerUid
           && request.resource.data.ownerUid == resource.data.ownerUid
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
@@ -234,7 +233,10 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'updatedAt', 'deleted', 'deletedAt'
           ])
-          && (!('deleted' in request.resource.data) || (request.resource.data.deleted == true && request.resource.data.deletedAt is timestamp));
+          && (
+            !('deleted' in request.resource.data) ||
+            (request.auth.uid == resource.data.ownerUid && request.resource.data.deleted == true && request.resource.data.deletedAt is timestamp)
+          );
 
         allow delete: if false;
       }
@@ -261,7 +263,7 @@ service cloud.firestore {
           ]);
 
         allow update: if isActiveSharedProject(householdId)
-          && resource.data.deleted != true
+          && (!('deleted' in resource.data) || resource.data.deleted != true)
           && request.resource.data.updatedAt == request.time
           && (
             (
