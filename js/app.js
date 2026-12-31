@@ -679,18 +679,6 @@ function renderWorkspaceTabs() {
                   <span class="project-resource-label">${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</span>
                   ${entry.kind === "shared" ? '<span class="project-resource-kind">Shared</span>' : ""}
                 </button>
-                ${isActive ? `
-                  <div class="project-checklist-summary" aria-label="Selected checklist contents">
-                    <div class="project-checklist-stat">
-                      <span class="project-checklist-stat-value" data-checklist-category-count>${new Set(data.map(item => String(item?.cat || "").trim().toLocaleLowerCase()).filter(Boolean)).size}</span>
-                      <span class="project-checklist-stat-label">Categories</span>
-                    </div>
-                    <div class="project-checklist-stat">
-                      <span class="project-checklist-stat-value" data-checklist-item-count>${data.length}</span>
-                      <span class="project-checklist-stat-label">Total items</span>
-                    </div>
-                  </div>
-                ` : ""}
                 <button
                   class="project-resource-move"
                   type="button"
@@ -708,6 +696,18 @@ function renderWorkspaceTabs() {
                   title="Close checklist"
                 >×</button>
               </div>
+              ${isActive ? `
+                <div class="project-checklist-summary" aria-label="Selected checklist contents">
+                  <div class="project-checklist-stat">
+                    <span class="project-checklist-stat-value">${new Set(data.map(item => String(item?.cat || "").trim().toLocaleLowerCase()).filter(Boolean)).size}</span>
+                    <span class="project-checklist-stat-label">Categories</span>
+                  </div>
+                  <div class="project-checklist-stat">
+                    <span class="project-checklist-stat-value">${data.length}</span>
+                    <span class="project-checklist-stat-label">Total items</span>
+                  </div>
+                </div>
+              ` : ""}
             `;
           }).join("")
         : '<p class="project-empty">No open checklists in this project.</p>';
