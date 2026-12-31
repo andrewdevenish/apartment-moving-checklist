@@ -146,6 +146,8 @@ export function normalizeProjectStore(saved, checklistEntries = [], activeResour
           createdAt: project.createdAt || Date.now(),
           updatedAt: project.updatedAt || Date.now(),
           collapsed: Boolean(project.collapsed),
+          sharedProjectId: typeof project.sharedProjectId === "string" ? project.sharedProjectId : null,
+          ownerUid: typeof project.ownerUid === "string" ? project.ownerUid : null,
           resources: Array.isArray(project.resources)
             ? project.resources
                 .filter(resource =>
@@ -182,7 +184,8 @@ export function normalizeProjectStore(saved, checklistEntries = [], activeResour
     );
   }
 
-  let activeProjectId = projects.some(project => project.id === saved?.activeProjectId)
+  // Shared projects may be attached from the membership index after this private index loads.
+  let activeProjectId = typeof saved?.activeProjectId === "string"
     ? saved.activeProjectId
     : projects[0].id;
 
