@@ -1393,7 +1393,7 @@ async function shareProject(projectId) {
   if (!cloudUser || !cloudReady) return notify("Sign in and wait for cloud sync before sharing a project.");
   const sourceProject = projectStore.projects.find(project => project.id === projectId && !project.sharedProjectId);
   if (!sourceProject) return notify("Only a private project can be shared this way.");
-  if (!window.confirm(`Share a complete copy of "${sourceProject.name}"? All checklists and notebooks in it, including item details, costs, notes, and notebook pages, will become accessible to everyone invited. Your original private project and its data will remain as a separate private copy.`)) return;
+  if (!window.confirm(`Share a complete copy of "${sourceProject.name}"? All checklists and notebooks in it, including item details, costs, notes, and notebook pages, will become accessible to everyone invited. The original project and its source data will remain unchanged.`)) return;
 
   try {
     await waitForCloudSave();
@@ -1442,19 +1442,20 @@ async function shareProject(projectId) {
     workspaceEntries.push({ id: sharedId, name: sourceProject.name, type: "project" });
     await saveAccountIndex(cloudUser, { workspaces: workspaceEntries });
     activeProjectId = sharedId;
-    activeSharedProjectId = sharedId;
     activeSharedProjectChecklistId = sharedProject.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)?.sourceId || null;
+    activeSharedProjectId = activeSharedProjectChecklistId ? sharedId : null;
     activeWorkspaceId = null;
     localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-    localStorage.setItem("apartmentMovingActiveSharedProjectId", sharedId);
+    if (activeSharedProjectId) localStorage.setItem("apartmentMovingActiveSharedProjectId", sharedId);
+    else localStorage.removeItem("apartmentMovingActiveSharedProjectId");
     if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
     else localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
     subscribeToSharedProject(sharedId, cloudUser.uid);
     await saveProjectIndex();
     renderWorkspaceTabs();
-    if (activeSharedProjectChecklistId) await connectCloud(cloudUser);
+    if (activeSharedProjectId) await connectCloud(cloudUser);
     else { cloudReady = true; updateWorkspaceControls(); }
-    notify(`"${sourceProject.name}" was shared. Your original remains private.`);
+    notify(`"${sourceProject.name}" was shared as a new project. The original project and its source data were left unchanged.`);
   } catch (error) {
     notify("Could not share project: " + error.message);
   }
