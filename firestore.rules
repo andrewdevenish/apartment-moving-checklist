@@ -6,71 +6,162 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Auth deletion can leave already-issued ID tokens valid briefly. This
+    // permanent marker blocks those sessions from reading or recreating data.
+    function accountActive(userId) {
+      return !exists(/databases/$(database)/documents/users/$(userId)/account/status)
+        || get(/databases/$(database)/documents/users/$(userId)/account/status).data.deleted != true;
+    }
+
     function isHouseholdMember(householdId) {
       return signedIn()
+        && accountActive(request.auth.uid)
         && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
     }
 
-    // Personal checklist data and each user's private shared-tab index.
+    match /users/{userId}/account/{documentId} {
+      // The deleted marker is intentionally readable after account cleanup so
+      // a retry can finish Auth deletion without repeating data cleanup.
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && documentId == 'status'
+        && request.resource.data.deleted == true
+        && request.resource.data.deletedAt is timestamp
+        && request.resource.data.deletedAt == request.time
+        && request.resource.data.keys().hasOnly(['deleted', 'deletedAt']);
+      allow update: if false;
+      allow delete: if false;
+    }
+
     match /users/{userId}/checklist/{documentId} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+      allow read, write: if signedIn()
+        && request.auth.uid == userId
+        && accountActive(userId);
     }
 
     match /users/{userId}/workspaces/{documentId} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+      allow read, write: if signedIn()
+        && request.auth.uid == userId
+        && accountActive(userId);
+    }
+
+    match /users/{userId}/createdInvites/{token} {
+      // Private index of invitations created by this account, used for
+      // revocation during self-service account deletion.
+      allow read: if signedIn() && request.auth.uid == userId && accountActive(userId);
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && accountActive(userId)
+        && token.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['workspaceId', 'createdAt'])
+        && request.resource.data.workspaceId is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/householdInvites/$(token)).data.createdBy == request.auth.uid
+        && getAfter(/databases/$(database)/documents/householdInvites/$(token)).data.workspaceId == request.resource.data.workspaceId;
+      allow update: if false;
+      allow delete: if signedIn()
+        && request.auth.uid == userId
+        && accountActive(userId)
+        && !existsAfter(/databases/$(database)/documents/householdInvites/$(token));
     }
 
     match /households/{householdId} {
       allow create: if signedIn()
+        && accountActive(request.auth.uid)
         && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.schemaVersion == 1
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'createdAt', 'schemaVersion', 'memberCount'])
         && request.resource.data.memberCount == 1;
-      allow read: if signedIn();
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
-        && request.resource.data.memberCount is int
-        && request.resource.data.memberCount <= 10
-        && (
-          (
-            existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
-            && getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
-            && (
-              ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
-              || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
+
+      // Household metadata is visible only to active members and the owner.
+      allow read: if signedIn()
+        && accountActive(request.auth.uid)
+        && (isHouseholdMember(householdId) || resource.data.ownerUid == request.auth.uid);
+
+      allow update: if signedIn() && accountActive(request.auth.uid) && (
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+          && request.resource.data.memberCount is int
+          && request.resource.data.memberCount >= 0
+          && request.resource.data.memberCount <= 10
+          && (
+            (
+              existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
+              && getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+              && (
+                ('memberCount' in resource.data && request.resource.data.memberCount == resource.data.memberCount + 1)
+                || (!('memberCount' in resource.data) && request.resource.data.memberCount >= 2)
+              )
+            )
+            || (
+              get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
+              && !existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
+              && 'memberCount' in resource.data
+              && request.resource.data.memberCount == resource.data.memberCount - 1
             )
           )
-          || (
-            get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'member'
-            && !existsAfter(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid))
-            && 'memberCount' in resource.data
-            && request.resource.data.memberCount == resource.data.memberCount - 1
+        )
+        || (
+          // An owner may scrub their identity only while permanently
+          // tombstoning the shared checklist in the same transaction.
+          resource.data.ownerUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid', 'name', 'memberCount'])
+          && request.resource.data.ownerUid == null
+          && request.resource.data.name == 'Deleted shared checklist'
+          && (
+            (
+              'memberCount' in resource.data
+              && request.resource.data.memberCount
+                == resource.data.memberCount
+                  - (exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)) ? 1 : 0)
+            )
+            || (!('memberCount' in resource.data) && request.resource.data.memberCount == 0)
           )
-        );
+        )
+      );
       allow delete: if false;
 
       match /members/{memberUid} {
-        // A user may inspect their own membership record before accepting again.
-        allow read: if signedIn() && (request.auth.uid == memberUid || isHouseholdMember(householdId));
+        allow read: if signedIn()
+          && accountActive(request.auth.uid)
+          && request.auth.uid == memberUid;
 
         allow create: if signedIn()
+          && accountActive(request.auth.uid)
           && request.auth.uid == memberUid
           && (
             (
               get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
               && request.resource.data.role == 'owner'
+              && request.resource.data.keys().hasOnly(['role', 'joinedAt'])
+              && request.resource.data.joinedAt is timestamp
             )
             ||
             (
               request.resource.data.role == 'member'
+              && request.resource.data.keys().hasOnly(['role', 'inviteToken', 'joinedAt'])
+              && request.resource.data.joinedAt is timestamp
               && request.resource.data.inviteToken is string
+              && request.resource.data.inviteToken.matches('^[a-f0-9]{64}$')
               && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken))
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
-              && get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
+              && (
+                !('deleted' in get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data)
+                || get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted != true
+              )
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.expiresAt > request.time
               && !('usedBy' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
               // Membership creation and invite consumption must be atomic.
               && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.usedBy == request.auth.uid
               && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.usedAt is timestamp
+              && getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount >= 1
               && getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount <= 10
               && (
                 !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
@@ -81,43 +172,108 @@ service cloud.firestore {
           );
 
         allow update: if false;
-        // A non-owner may leave a household; membership removal and the
-        // matching memberCount decrement must happen in the same transaction.
         allow delete: if signedIn()
+          && accountActive(request.auth.uid)
           && request.auth.uid == memberUid
-          && resource.data.role == 'member'
           && (
-            !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
-            || getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount
-              == get(/databases/$(database)/documents/households/$(householdId)).data.memberCount - 1
+            !exists(/databases/$(database)/documents/households/$(householdId))
+            || (
+              resource.data.role == 'member'
+              && (
+                !('memberCount' in get(/databases/$(database)/documents/households/$(householdId)).data)
+                || getAfter(/databases/$(database)/documents/households/$(householdId)).data.memberCount
+                  == get(/databases/$(database)/documents/households/$(householdId)).data.memberCount - 1
+              )
+            )
+            || (
+              resource.data.role == 'owner'
+              && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
+              && getAfter(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.deleted == true
+            )
           );
       }
 
       match /checklist/{documentId} {
-        allow read, write: if isHouseholdMember(householdId);
+        allow read: if isHouseholdMember(householdId)
+          || (
+            signedIn()
+            && accountActive(request.auth.uid)
+            && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+          );
+
+        // A deletion tombstone is permanent: no member or older client can
+        // overwrite it, remove it, or recreate the deleted checklist.
+        allow create: if (
+          isHouseholdMember(householdId)
+          && (
+            !('deleted' in request.resource.data)
+            || request.resource.data.deleted != true
+          )
+        ) || (
+          signedIn()
+          && accountActive(request.auth.uid)
+          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+          && request.resource.data.deleted == true
+          && request.resource.data.items == []
+          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
+          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
+        );
+
+        allow update: if (
+          isHouseholdMember(householdId)
+          && (
+            !('deleted' in resource.data)
+            || resource.data.deleted != true
+          )
+        ) || (
+          signedIn()
+          && accountActive(request.auth.uid)
+          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+          && request.resource.data.deleted == true
+          && request.resource.data.items == []
+          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
+          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
+        );
+        allow delete: if false;
       }
     }
 
     match /householdInvites/{token} {
-      // Invitation IDs have 256 bits of randomness; listing is never allowed.
-      allow get: if signedIn();
+      allow get: if signedIn() && accountActive(request.auth.uid);
       allow list: if false;
       allow create: if signedIn()
+        && accountActive(request.auth.uid)
+        && token.matches('^[a-f0-9]{64}$')
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.workspaceId is string
+        && request.resource.data.workspaceName is string
+        && request.resource.data.workspaceName.size() <= 60
         && isHouseholdMember(request.resource.data.workspaceId)
-        && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
+        && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)).data.memberCount < 10
+        && (
+          !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
+          || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
+        )
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
         && request.resource.data.expiresAt > request.time
-        && request.resource.data.keys().hasOnly(['workspaceId', 'createdBy', 'createdAt', 'expiresAt']);
+        && request.resource.data.expiresAt <= request.time + duration.value(7, 'd')
+        && request.resource.data.keys().hasOnly(['workspaceId', 'workspaceName', 'createdBy', 'createdAt', 'expiresAt']);
+
       allow update: if signedIn()
+        && accountActive(request.auth.uid)
         && !('usedBy' in resource.data)
         && request.resource.data.usedBy == request.auth.uid
         && request.resource.data.usedAt is timestamp
-        // Prevent consuming a token without also creating its membership.
+        && request.resource.data.usedAt == request.time
         && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.role == 'member'
         && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.inviteToken == token
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
-      allow delete: if false;
+      allow delete: if signedIn()
+        && accountActive(request.auth.uid)
+        && resource.data.createdBy == request.auth.uid;
     }
   }
 }
