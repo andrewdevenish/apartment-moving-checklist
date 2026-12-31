@@ -256,12 +256,15 @@ service cloud.firestore {
           && request.resource.data.resourceType.size() <= 40
           && request.resource.data.title is string
           && request.resource.data.title.size() <= 120
+          && request.resource.data.order is int
+          && request.resource.data.order >= 0
+          && request.resource.data.order < 5000
           && request.resource.data.payload is map
           && request.resource.data.updatedAt == request.time
           && request.resource.data.schemaVersion == 1
           && !('deleted' in request.resource.data)
           && request.resource.data.keys().hasOnly([
-            'resourceType', 'title', 'payload', 'updatedAt', 'schemaVersion'
+            'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion'
           ]);
 
         allow update: if isActiveSharedProject(householdId)
@@ -275,20 +278,24 @@ service cloud.firestore {
               && request.resource.data.resourceType.size() <= 40
               && request.resource.data.title is string
               && request.resource.data.title.size() <= 120
+              && request.resource.data.order is int
+              && request.resource.data.order >= 0
+              && request.resource.data.order < 5000
               && request.resource.data.payload is map
               && request.resource.data.schemaVersion == 1
               && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'payload', 'updatedAt', 'schemaVersion'
+                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion'
               ])
             ) || (
               request.resource.data.deleted == true
               && request.resource.data.resourceType == resource.data.resourceType
               && request.resource.data.title == resource.data.title
+              && request.resource.data.order == resource.data.order
               && request.resource.data.payload == resource.data.payload
               && request.resource.data.schemaVersion == resource.data.schemaVersion
               && request.resource.data.deletedAt is timestamp
               && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'payload', 'updatedAt', 'schemaVersion', 'deleted', 'deletedAt'
+                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion', 'deleted', 'deletedAt'
               ])
             )
           );
