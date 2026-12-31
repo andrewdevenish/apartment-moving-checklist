@@ -2372,13 +2372,6 @@ async function connectCloud(user) {
   );
 
   try {
-    // A project can remain shared after its last checklist is removed. In
-    // that case the main checklist editor must reconnect to the personal tab.
-    if (activeSharedProjectId && !activeSharedProjectChecklistId) {
-      activeSharedProjectId = null;
-      localStorage.removeItem("apartmentMovingActiveSharedProjectId");
-      localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
-    }
     if (activeSharedProjectId) {
       const [membership, projectSnapshot] = await Promise.all([
         getDoc(memberRef(db, activeSharedProjectId, user.uid)),
