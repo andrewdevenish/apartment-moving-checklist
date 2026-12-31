@@ -63,7 +63,6 @@ import {
 } from "./projects.js";
 
 import {
-  PROJECT_NOTES_STORAGE_KEY,
   MAX_NOTEBOOKS_PER_PROJECT,
   MAX_PAGES_PER_NOTEBOOK,
   createProjectNotebook,
@@ -252,13 +251,13 @@ async function loadProjectNotebook(notebookId, fallbackTitle = "New notebook") {
       if (snapshot.exists()) saved = snapshot.data();
       else remoteMissing = true;
     }
-    if (!saved) saved = loadLocalProjectNotebook(notebookId);
+    if (!saved) saved = loadLocalProjectNotebook(notebookId, cloudUser?.uid);
     const notebook = normalizeProjectNotebook(
       saved || { id: notebookId, title: fallbackTitle },
       notebookId
     );
     notebookCache.set(notebookId, notebook);
-    saveLocalProjectNotebook(notebook);
+    saveLocalProjectNotebook(notebook, cloudUser?.uid || null);
 
     if (cloudUser) {
       if (remoteMissing) await saveProjectNotebook(notebookId);
@@ -290,8 +289,8 @@ async function saveProjectNotebook(notebookId) {
   if (!notebook) return;
   notebook.updatedAt = Date.now();
   const snapshot = normalizeProjectNotebook(JSON.parse(JSON.stringify(notebook)), notebookId);
-  saveLocalProjectNotebook(snapshot);
   const ownerUid = cloudUser?.uid || null;
+  saveLocalProjectNotebook(snapshot, ownerUid);
   if (!ownerUid) return;
 
   // Keep writes for this notebook in order if a page switch happens while a
@@ -394,6 +393,26 @@ window.addEventListener("pagehide", () => {
     void saveProjectNotebook(notebookId);
   }
 });
+
+/** Finish any queued notebook saves before changing authentication accounts. */
+async function flushPendingNotebookSaves() {
+  const saves = [];
+  for (const [notebookId, timer] of notebookSaveTimers) {
+    clearTimeout(timer);
+    notebookSaveTimers.delete(notebookId);
+    saves.push(saveProjectNotebook(notebookId));
+  }
+  await Promise.all(saves);
+  await Promise.all([...notebookWritePromises.values()]);
+}
+
+function resetNotebookContext(owner) {
+  clearNotebookSubscriptions();
+  notebookCache.clear();
+  notebookLoadPromises.clear();
+  notebookCacheOwner = owner;
+  selectedNote = null;
+}
 
 function closeProjectSidebarOnMobile() {
   if (!window.matchMedia("(max-width: 760px)").matches) return;
@@ -1305,7 +1324,7 @@ async function createNotebookForProject(projectId) {
 
   const notebook = createProjectNotebook(title);
   notebookCache.set(notebook.id, notebook);
-  saveLocalProjectNotebook(notebook);
+  saveLocalProjectNotebook(notebook, cloudUser?.uid || null);
   addProjectResource(projectStore, projectId, createProjectResource({
     type: PROJECT_RESOURCE_TYPES.NOTES,
     sourceId: notebook.id,
@@ -2891,6 +2910,14 @@ if (PREVIEW_MODE) {
 
   onAuthStateChanged(auth, async user => {
     if (user) {
+      if (notebookCacheOwner && notebookCacheOwner !== user.uid) {
+        try {
+          await flushPendingNotebookSaves();
+        } catch (error) {
+          notify("A notebook could not be saved before switching accounts: " + error.message);
+        }
+        resetNotebookContext(user.uid);
+      }
       const authDialog = $("authDialog");
       if (authDialog?.open) authDialog.close();
       cloudSignOutInProgress = false;
@@ -2950,6 +2977,12 @@ if (PREVIEW_MODE) {
       }
     }
 
+    try {
+      await flushPendingNotebookSaves();
+    } catch (error) {
+      notify("A notebook could not be saved before signing out: " + error.message);
+    }
+    resetNotebookContext("local");
     cloudUser = null;
     cloudReady = false;
     baseCloudItems = null;
