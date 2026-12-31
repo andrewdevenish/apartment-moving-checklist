@@ -89,7 +89,7 @@ import {
 
 import { createDragController } from "./drag.js";
 
-import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, sharedProjectResourceRef, createSharedProject, loadSharedProject, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
+import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, sharedProjectResourcesRef, sharedProjectResourceRef, createSharedProject, loadSharedProject, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
 
 // -----------------------------------------------------------------------------
 // Shared application state and small DOM helpers
@@ -470,12 +470,12 @@ async function saveAccountIndex(user, updates) {
 }
 
 /** Add or update one shared checklist without dropping entries from other devices. */
-async function saveWorkspaceEntry(user, id, name) {
+async function saveWorkspaceEntry(user, id, name, entryType = DEFAULT_CHECKLIST_TYPE) {
   const reference = workspaceIndexRef(user.uid);
   const entry = {
     id,
-    name: String(name || "Shared checklist").trim().slice(0, 60),
-    type: DEFAULT_CHECKLIST_TYPE
+    name: String(name || (entryType === "project" ? "Shared project" : "Shared checklist")).trim().slice(0, 60),
+    type: entryType
   };
 
   workspaceEntries = await runTransaction(db, async transaction => {
@@ -604,28 +604,63 @@ async function loadWorkspaceEntries(user) {
     }
   }
 
+  // Legacy shared checklist tabs remain readable for backward compatibility.
+  // New project invitations load complete shared project containers.
   const availableChecklistEntries = [
     ...personalChecklistEntries.map(entry => ({ ...entry, kind: "personal" })),
-    ...workspaceEntries.map(entry => ({ ...entry, kind: "shared" }))
+    ...workspaceEntries.filter(entry => entry.type !== "project").map(entry => ({ ...entry, kind: "shared" }))
   ];
-  const activeProjectResource = activeWorkspaceId
-    ? createProjectResource({
-        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
-        sourceId: activeWorkspaceId,
-        sourceKind: "shared"
-      })
-    : createProjectResource({
-        type: PROJECT_RESOURCE_TYPES.CHECKLIST,
-        sourceId: activePersonalChecklistId,
-        sourceKind: "personal"
-      });
+  const activeProjectResource = activeSharedProjectId && activeSharedProjectChecklistId
+    ? createProjectResource({ type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: activeSharedProjectChecklistId, sourceKind: "project" })
+    : activeWorkspaceId
+      ? createProjectResource({ type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: activeWorkspaceId, sourceKind: "shared" })
+      : createProjectResource({ type: PROJECT_RESOURCE_TYPES.CHECKLIST, sourceId: activePersonalChecklistId, sourceKind: "personal" });
 
-  projectStore = normalizeProjectStore(
-    projectsSnapshot.exists() ? projectsSnapshot.data() : null,
-    availableChecklistEntries,
-    activeProjectResource
-  );
+  const savedProjectIndex = projectsSnapshot.exists() ? projectsSnapshot.data() : null;
+  projectStore = normalizeProjectStore(savedProjectIndex, availableChecklistEntries, activeProjectResource);
+  const previousSharedProjects = Array.isArray(savedProjectIndex?.projects) ? savedProjectIndex.projects : [];
+  const sharedProjects = (await Promise.all(workspaceEntries.filter(entry => entry.type === "project").map(async entry => {
+    try {
+      const remote = await loadSharedProject(db, entry.id);
+      if (!remote) return null;
+      const previous = previousSharedProjects.find(project => project.sharedProjectId === entry.id);
+      return {
+        id: entry.id, name: remote.name || entry.name || "Shared project",
+        createdAt: remote.createdAt || Date.now(), updatedAt: remote.updatedAt || Date.now(),
+        collapsed: Boolean(previous?.collapsed), sharedProjectId: entry.id, ownerUid: remote.ownerUid,
+        resources: (remote.resources || []).map(resource => ({
+          id: `${resource.resourceType}:project:${resource.id}`,
+          type: resource.resourceType, sourceId: resource.id, sourceKind: "project",
+          title: String(resource.title || resource.payload?.name || resource.id).slice(0, 120),
+          createdAt: resource.createdAt || Date.now()
+        }))
+      };
+    } catch (error) {
+      notify("A shared project could not be loaded. Check that the latest Firestore rules have been published.");
+      return null;
+    }
+  }))).filter(Boolean);
+  projectStore.projects = projectStore.projects.filter(project => !project.sharedProjectId).concat(sharedProjects);
   activeProjectId = projectStore.activeProjectId;
+
+  if (activeSharedProjectId && sharedProjects.some(project => project.sharedProjectId === activeSharedProjectId)) {
+    const selectedProject = sharedProjects.find(project => project.sharedProjectId === activeSharedProjectId);
+    activeProjectId = selectedProject.id;
+    if (!selectedProject.resources.some(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST && resource.sourceId === activeSharedProjectChecklistId)) {
+      activeSharedProjectChecklistId = selectedProject.resources.find(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST)?.sourceId || null;
+      if (activeSharedProjectChecklistId) localStorage.setItem("apartmentMovingActiveSharedProjectChecklistId", activeSharedProjectChecklistId);
+    }
+  } else if (activeSharedProjectId) {
+    activeSharedProjectId = null;
+    activeSharedProjectChecklistId = null;
+    localStorage.removeItem("apartmentMovingActiveSharedProjectId");
+    localStorage.removeItem("apartmentMovingActiveSharedProjectChecklistId");
+  }
+
+  // Keep project lists and resource names synchronized across project members.
+  for (const unsubscribe of sharedProjectSubscriptions.values()) unsubscribe();
+  sharedProjectSubscriptions.clear();
+  for (const project of sharedProjects) subscribeToSharedProject(project.sharedProjectId, user.uid);
 
   await Promise.all([
     savePersonalChecklistEntries(user),
@@ -654,15 +689,20 @@ function getChecklistEntries() {
 
   return [
     ...personalChecklistEntries.map(entry => ({
-      ...entry,
-      kind: "personal",
+      ...entry, kind: "personal",
       closed: closedTabIds.has(checklistTabKey("personal", entry.id))
     })),
-    ...workspaceEntries.map(entry => ({
-      ...entry,
-      kind: "shared",
+    ...workspaceEntries.filter(entry => entry.type !== "project").map(entry => ({
+      ...entry, kind: "shared",
       closed: closedTabIds.has(checklistTabKey("shared", entry.id))
-    }))
+    })),
+    ...(projectStore?.projects || []).filter(project => project.sharedProjectId).flatMap(project =>
+      (project.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.CHECKLIST).map(resource => ({
+        id: resource.sourceId, name: resource.title || DEFAULT_CHECKLIST_NAME,
+        type: DEFAULT_CHECKLIST_TYPE, kind: "project", projectId: project.sharedProjectId,
+        closed: closedTabIds.has(checklistTabKey("project", resource.sourceId))
+      }))
+    )
   ];
 }
 
