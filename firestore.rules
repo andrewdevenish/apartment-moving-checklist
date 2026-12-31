@@ -176,7 +176,6 @@ service cloud.firestore {
               && request.resource.data.inviteToken.matches('^[a-f0-9]{64}$')
               && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken))
               && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceId == householdId
-              && (!('workspaceType' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data) || get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceType in ['project', 'checklist'])
               && (
                 (
                   'workspaceType' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data
@@ -186,6 +185,8 @@ service cloud.firestore {
                 || (
                   (!('workspaceType' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
                     || get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceType != 'project')
+                  && (!('workspaceType' in get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data)
+                    || get(/databases/$(database)/documents/householdInvites/$(request.resource.data.inviteToken)).data.workspaceType in ['project', 'checklist'])
                   && get(/databases/$(database)/documents/households/$(householdId)/checklist/current).data.type != 'project-container'
                   && !exists(/databases/$(database)/documents/households/$(householdId)/project/current)
                   && (
@@ -282,7 +283,7 @@ service cloud.firestore {
         allow create: if isActiveSharedProject(householdId)
           && resourceId.matches('^[A-Za-z0-9_-]{1,128}$')
           && request.resource.data.resourceType is string
-          && request.resource.data.resourceType.matches('^[A-Za-z][A-Za-z0-9_-]{0,39}
+          && request.resource.data.resourceType.matches('^[A-Za-z][A-Za-z0-9_-]{0,39}$')
           && request.resource.data.title is string
           && request.resource.data.title.size() <= 120
           && request.resource.data.order is int
@@ -304,7 +305,7 @@ service cloud.firestore {
             (
               !('deleted' in request.resource.data)
               && request.resource.data.resourceType is string
-              && request.resource.data.resourceType.matches('^[A-Za-z][A-Za-z0-9_-]{0,39}
+              && request.resource.data.resourceType.matches('^[A-Za-z][A-Za-z0-9_-]{0,39}$')
               && request.resource.data.title is string
               && request.resource.data.title.size() <= 120
               && request.resource.data.order is int
@@ -387,434 +388,15 @@ service cloud.firestore {
         && request.resource.data.workspaceId is string
         && request.resource.data.workspaceName is string
         && request.resource.data.workspaceName.size() <= 60
-        && (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType in ['project', 'checklist'])
+        && request.resource.data.workspaceType in ['project', 'checklist']
         && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)).data.memberCount < 10
         && (
           (
-            'workspaceType' in request.resource.data
-            && request.resource.data.workspaceType == 'project'
+            request.resource.data.workspaceType == 'project'
             && isActiveSharedProject(request.resource.data.workspaceId)
           )
           || (
-            (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType != 'project')
-            && isHouseholdMember(request.resource.data.workspaceId)
-            && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.type != 'project-container'
-            && !exists(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/project/current)
-            && (
-              !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
-              || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
-            )
-          )
-        )
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.expiresAt is timestamp
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(7, 'd')
-        && request.resource.data.keys().hasOnly(['workspaceId', 'workspaceName', 'workspaceType', 'createdBy', 'createdAt', 'expiresAt']);
-
-      allow update: if signedIn()
-        && accountActive(request.auth.uid)
-        && !('usedBy' in resource.data)
-        && request.resource.data.usedBy == request.auth.uid
-        && request.resource.data.usedAt is timestamp
-        && request.resource.data.usedAt == request.time
-        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.role == 'member'
-        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.inviteToken == token
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
-      allow delete: if signedIn()
-        && accountActive(request.auth.uid)
-        && resource.data.createdBy == request.auth.uid;
-    }
-  }
-}
-)
-          && request.resource.data.title is string
-          && request.resource.data.title.size() <= 120
-          && request.resource.data.order is int
-          && request.resource.data.order >= 0
-          && request.resource.data.order < 5000
-          && request.resource.data.payload is map
-          && request.resource.data.updatedAt == request.time
-          && request.resource.data.schemaVersion == 1
-          && !('deleted' in request.resource.data)
-          && request.resource.data.keys().hasOnly([
-            'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion'
-          ]);
-
-        allow update: if isActiveSharedProject(householdId)
-          && (!('deleted' in resource.data) || resource.data.deleted != true)
-          && request.resource.data.resourceType == resource.data.resourceType
-          && request.resource.data.updatedAt == request.time
-          && (
-            (
-              !('deleted' in request.resource.data)
-              && request.resource.data.resourceType is string
-              && request.resource.data.resourceType.size() > 0
-              && request.resource.data.resourceType.size() <= 40
-              && request.resource.data.title is string
-              && request.resource.data.title.size() <= 120
-              && request.resource.data.order is int
-              && request.resource.data.order >= 0
-              && request.resource.data.order < 5000
-              && request.resource.data.payload is map
-              && request.resource.data.schemaVersion == 1
-              && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion'
-              ])
-            ) || (
-              request.resource.data.deleted == true
-              && request.resource.data.title == resource.data.title
-              && request.resource.data.order == resource.data.order
-              && request.resource.data.payload == resource.data.payload
-              && request.resource.data.schemaVersion == resource.data.schemaVersion
-              && request.resource.data.deletedAt is timestamp
-              && request.resource.data.deletedAt == request.time
-              && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion', 'deleted', 'deletedAt'
-              ])
-            )
-          );
-
-        // Hard deletion is reserved for owner cleanup after project closure.
-        allow delete: if isClosedSharedProjectOwner(householdId);
-      }
-      match /checklist/{documentId} {
-        allow read: if isHouseholdMember(householdId)
-          || (
-            signedIn()
-            && accountActive(request.auth.uid)
-            && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          );
-
-        // A deletion tombstone is permanent: no member or older client can
-        // overwrite it, remove it, or recreate the deleted checklist.
-        allow create: if (
-          isHouseholdMember(householdId)
-          && (
-            !('deleted' in request.resource.data)
-            || request.resource.data.deleted != true
-          )
-        ) || (
-          signedIn()
-          && accountActive(request.auth.uid)
-          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          && request.resource.data.deleted == true
-          && request.resource.data.items == []
-          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
-          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
-        );
-
-        allow update: if (
-          isHouseholdMember(householdId)
-          && (
-            !('deleted' in resource.data)
-            || resource.data.deleted != true
-          )
-        ) || (
-          signedIn()
-          && accountActive(request.auth.uid)
-          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          && request.resource.data.deleted == true
-          && request.resource.data.items == []
-          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
-          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
-        );
-        allow delete: if false;
-      }
-    }
-
-    match /householdInvites/{token} {
-      allow get: if signedIn() && accountActive(request.auth.uid);
-      allow list: if false;
-      allow create: if signedIn()
-        && accountActive(request.auth.uid)
-        && token.matches('^[a-f0-9]{64}$')
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.workspaceId is string
-        && request.resource.data.workspaceName is string
-        && request.resource.data.workspaceName.size() <= 60
-        && (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType in ['project', 'checklist'])
-        && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)).data.memberCount < 10
-        && (
-          (
-            'workspaceType' in request.resource.data
-            && request.resource.data.workspaceType == 'project'
-            && isActiveSharedProject(request.resource.data.workspaceId)
-          )
-          || (
-            (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType != 'project')
-            && isHouseholdMember(request.resource.data.workspaceId)
-            && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.type != 'project-container'
-            && !exists(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/project/current)
-            && (
-              !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
-              || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
-            )
-          )
-        )
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.expiresAt is timestamp
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(7, 'd')
-        && request.resource.data.keys().hasOnly(['workspaceId', 'workspaceName', 'workspaceType', 'createdBy', 'createdAt', 'expiresAt']);
-
-      allow update: if signedIn()
-        && accountActive(request.auth.uid)
-        && !('usedBy' in resource.data)
-        && request.resource.data.usedBy == request.auth.uid
-        && request.resource.data.usedAt is timestamp
-        && request.resource.data.usedAt == request.time
-        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.role == 'member'
-        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.inviteToken == token
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
-      allow delete: if signedIn()
-        && accountActive(request.auth.uid)
-        && resource.data.createdBy == request.auth.uid;
-    }
-  }
-}
-)
-              && request.resource.data.title is string
-              && request.resource.data.title.size() <= 120
-              && request.resource.data.order is int
-              && request.resource.data.order >= 0
-              && request.resource.data.order < 5000
-              && request.resource.data.payload is map
-              && request.resource.data.schemaVersion == 1
-              && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion'
-              ])
-            ) || (
-              request.resource.data.deleted == true
-              && request.resource.data.title == resource.data.title
-              && request.resource.data.order == resource.data.order
-              && request.resource.data.payload == resource.data.payload
-              && request.resource.data.schemaVersion == resource.data.schemaVersion
-              && request.resource.data.deletedAt is timestamp
-              && request.resource.data.deletedAt == request.time
-              && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion', 'deleted', 'deletedAt'
-              ])
-            )
-          );
-
-        // Hard deletion is reserved for owner cleanup after project closure.
-        allow delete: if isClosedSharedProjectOwner(householdId);
-      }
-      match /checklist/{documentId} {
-        allow read: if isHouseholdMember(householdId)
-          || (
-            signedIn()
-            && accountActive(request.auth.uid)
-            && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          );
-
-        // A deletion tombstone is permanent: no member or older client can
-        // overwrite it, remove it, or recreate the deleted checklist.
-        allow create: if (
-          isHouseholdMember(householdId)
-          && (
-            !('deleted' in request.resource.data)
-            || request.resource.data.deleted != true
-          )
-        ) || (
-          signedIn()
-          && accountActive(request.auth.uid)
-          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          && request.resource.data.deleted == true
-          && request.resource.data.items == []
-          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
-          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
-        );
-
-        allow update: if (
-          isHouseholdMember(householdId)
-          && (
-            !('deleted' in resource.data)
-            || resource.data.deleted != true
-          )
-        ) || (
-          signedIn()
-          && accountActive(request.auth.uid)
-          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          && request.resource.data.deleted == true
-          && request.resource.data.items == []
-          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
-          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
-        );
-        allow delete: if false;
-      }
-    }
-
-    match /householdInvites/{token} {
-      allow get: if signedIn() && accountActive(request.auth.uid);
-      allow list: if false;
-      allow create: if signedIn()
-        && accountActive(request.auth.uid)
-        && token.matches('^[a-f0-9]{64}$')
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.workspaceId is string
-        && request.resource.data.workspaceName is string
-        && request.resource.data.workspaceName.size() <= 60
-        && (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType in ['project', 'checklist'])
-        && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)).data.memberCount < 10
-        && (
-          (
-            'workspaceType' in request.resource.data
-            && request.resource.data.workspaceType == 'project'
-            && isActiveSharedProject(request.resource.data.workspaceId)
-          )
-          || (
-            (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType != 'project')
-            && isHouseholdMember(request.resource.data.workspaceId)
-            && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.type != 'project-container'
-            && !exists(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/project/current)
-            && (
-              !('deleted' in get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data)
-              || get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.deleted != true
-            )
-          )
-        )
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.expiresAt is timestamp
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(7, 'd')
-        && request.resource.data.keys().hasOnly(['workspaceId', 'workspaceName', 'workspaceType', 'createdBy', 'createdAt', 'expiresAt']);
-
-      allow update: if signedIn()
-        && accountActive(request.auth.uid)
-        && !('usedBy' in resource.data)
-        && request.resource.data.usedBy == request.auth.uid
-        && request.resource.data.usedAt is timestamp
-        && request.resource.data.usedAt == request.time
-        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.role == 'member'
-        && getAfter(/databases/$(database)/documents/households/$(resource.data.workspaceId)/members/$(request.auth.uid)).data.inviteToken == token
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']);
-      allow delete: if signedIn()
-        && accountActive(request.auth.uid)
-        && resource.data.createdBy == request.auth.uid;
-    }
-  }
-}
-)
-          && request.resource.data.title is string
-          && request.resource.data.title.size() <= 120
-          && request.resource.data.order is int
-          && request.resource.data.order >= 0
-          && request.resource.data.order < 5000
-          && request.resource.data.payload is map
-          && request.resource.data.updatedAt == request.time
-          && request.resource.data.schemaVersion == 1
-          && !('deleted' in request.resource.data)
-          && request.resource.data.keys().hasOnly([
-            'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion'
-          ]);
-
-        allow update: if isActiveSharedProject(householdId)
-          && (!('deleted' in resource.data) || resource.data.deleted != true)
-          && request.resource.data.resourceType == resource.data.resourceType
-          && request.resource.data.updatedAt == request.time
-          && (
-            (
-              !('deleted' in request.resource.data)
-              && request.resource.data.resourceType is string
-              && request.resource.data.resourceType.size() > 0
-              && request.resource.data.resourceType.size() <= 40
-              && request.resource.data.title is string
-              && request.resource.data.title.size() <= 120
-              && request.resource.data.order is int
-              && request.resource.data.order >= 0
-              && request.resource.data.order < 5000
-              && request.resource.data.payload is map
-              && request.resource.data.schemaVersion == 1
-              && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion'
-              ])
-            ) || (
-              request.resource.data.deleted == true
-              && request.resource.data.title == resource.data.title
-              && request.resource.data.order == resource.data.order
-              && request.resource.data.payload == resource.data.payload
-              && request.resource.data.schemaVersion == resource.data.schemaVersion
-              && request.resource.data.deletedAt is timestamp
-              && request.resource.data.deletedAt == request.time
-              && request.resource.data.keys().hasOnly([
-                'resourceType', 'title', 'order', 'payload', 'updatedAt', 'schemaVersion', 'deleted', 'deletedAt'
-              ])
-            )
-          );
-
-        // Hard deletion is reserved for owner cleanup after project closure.
-        allow delete: if isClosedSharedProjectOwner(householdId);
-      }
-      match /checklist/{documentId} {
-        allow read: if isHouseholdMember(householdId)
-          || (
-            signedIn()
-            && accountActive(request.auth.uid)
-            && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          );
-
-        // A deletion tombstone is permanent: no member or older client can
-        // overwrite it, remove it, or recreate the deleted checklist.
-        allow create: if (
-          isHouseholdMember(householdId)
-          && (
-            !('deleted' in request.resource.data)
-            || request.resource.data.deleted != true
-          )
-        ) || (
-          signedIn()
-          && accountActive(request.auth.uid)
-          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          && request.resource.data.deleted == true
-          && request.resource.data.items == []
-          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
-          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
-        );
-
-        allow update: if (
-          isHouseholdMember(householdId)
-          && (
-            !('deleted' in resource.data)
-            || resource.data.deleted != true
-          )
-        ) || (
-          signedIn()
-          && accountActive(request.auth.uid)
-          && get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
-          && request.resource.data.deleted == true
-          && request.resource.data.items == []
-          && request.resource.data.keys().hasOnly(['items', 'name', 'deleted', 'deletedAt', 'updatedAt', 'schemaVersion'])
-          && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == null
-        );
-        allow delete: if false;
-      }
-    }
-
-    match /householdInvites/{token} {
-      allow get: if signedIn() && accountActive(request.auth.uid);
-      allow list: if false;
-      allow create: if signedIn()
-        && accountActive(request.auth.uid)
-        && token.matches('^[a-f0-9]{64}$')
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.workspaceId is string
-        && request.resource.data.workspaceName is string
-        && request.resource.data.workspaceName.size() <= 60
-        && (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType in ['project', 'checklist'])
-        && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)).data.memberCount < 10
-        && (
-          (
-            'workspaceType' in request.resource.data
-            && request.resource.data.workspaceType == 'project'
-            && isActiveSharedProject(request.resource.data.workspaceId)
-          )
-          || (
-            (!('workspaceType' in request.resource.data) || request.resource.data.workspaceType != 'project')
+            request.resource.data.workspaceType == 'checklist'
             && isHouseholdMember(request.resource.data.workspaceId)
             && get(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/checklist/current).data.type != 'project-container'
             && !exists(/databases/$(database)/documents/households/$(request.resource.data.workspaceId)/project/current)
