@@ -76,8 +76,8 @@ export async function createInvite(db, user, workspaceId) {
     getDoc(householdRef(db, workspaceId)),
     getDoc(sharedProjectRef(db, workspaceId))
   ]);
-  const isProjectRecord = project.exists();
-  if ((isProjectRecord && project.data()?.deleted === true) || (!isProjectRecord && (!sharedChecklist.exists() || sharedChecklist.data().deleted === true)) || !household.exists()) {
+  const isProjectRecord = project.exists() || sharedChecklist.data()?.type === "project-container";
+  if ((isProjectRecord && (!project.exists() || project.data()?.deleted === true)) || (!isProjectRecord && (!sharedChecklist.exists() || sharedChecklist.data().deleted === true)) || !household.exists()) {
     throw new Error("This shared project or checklist has been deleted.");
   }
   const memberCount = household.data().memberCount;
@@ -139,6 +139,12 @@ export async function acceptInvite(db, user, token) {
       transaction.get(membershipReference),
       transaction.get(indexReference)
     ]);
+    if (invite.workspaceType === "project") {
+      const projectSnapshot = await transaction.get(sharedProjectRef(db, workspaceId));
+      if (!projectSnapshot.exists() || projectSnapshot.data()?.deleted === true) {
+        throw new Error("This project invitation is no longer valid.");
+      }
+    }
 
     const existingIndex = indexSnapshot.exists() ? indexSnapshot.data() : {};
     const entries = Array.isArray(existingIndex.workspaces) ? existingIndex.workspaces : [];
