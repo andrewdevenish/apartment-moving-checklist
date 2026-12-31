@@ -10,7 +10,7 @@ import {
   serverTimestamp
 } from "./firebase.js";
 
-import { sharedProjectRef, sharedProjectResourceRef } from "./workspaces.js";
+import { sharedProjectResourceRef } from "./workspaces.js";
 
 import {
   normalizeProjectNotebook,
@@ -23,6 +23,7 @@ const params = new URLSearchParams(location.search);
 const projectId = params.get("project") || "";
 const notebookId = params.get("notebook") || "";
 const pageId = params.get("page") || "";
+const sharedPage = params.get("shared") === "1";
 
 let signedInUser = null;
 let notebook = null;
@@ -72,20 +73,11 @@ async function loadNotebook(user) {
 
   try {
     if (signedInUser) {
-      let reference = notebookRef(signedInUser.uid);
-      let snapshot = null;
-      // A pop-out page uses the same project ID, so the shared project root
-      // determines whether the notebook is account-private or project-shared.
-      try {
-        const projectSnapshot = await getDoc(sharedProjectRef(db, projectId));
-        if (projectSnapshot.exists() && projectSnapshot.data()?.deleted !== true) {
-          sharedProjectId = projectId;
-          reference = sharedProjectResourceRef(db, sharedProjectId, notebookId);
-        }
-      } catch (error) {
-        if (error?.code !== "permission-denied") throw error;
-      }
-      snapshot = await getDoc(reference);
+      if (sharedPage) sharedProjectId = projectId;
+      const reference = sharedProjectId
+        ? sharedProjectResourceRef(db, sharedProjectId, notebookId)
+        : notebookRef(signedInUser.uid);
+      const snapshot = await getDoc(reference);
       if (sharedProjectId) {
         if (!snapshot.exists() || snapshot.data()?.deleted === true || snapshot.data()?.resourceType !== "notes") {
           throw new Error("This notebook is no longer available in the shared project.");
@@ -120,6 +112,7 @@ async function loadNotebook(user) {
         renderNotebook();
       }, error => setStatus("Cloud sync unavailable: " + error.message, true));
     } else {
+      if (sharedPage) throw new Error("Sign in with an account that belongs to this shared project.");
       notebook = loadLocalProjectNotebook(notebookId);
       if (!notebook) {
         setStatus("This notebook is not saved in this browser. Sign in on the main site to sync cloud notebooks.", true);
