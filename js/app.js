@@ -2183,24 +2183,36 @@ function queueCloudSave() {
     try {
       cloudWriteInFlight = true;
 
-      if (activeWorkspaceId) {
-        // Merge local edits against the latest server version in a transaction.
+      if (activeWorkspaceId || activeSharedProjectId) {
+        // Merge simultaneous edits before writing either legacy shared checklist
+        // records or a checklist resource contained in a shared project.
         const mergedItems = await runTransaction(db, async transaction => {
           const latest = await transaction.get(cloudDocument());
-          if (latest.exists() && latest.data().deleted === true) {
+          if (activeSharedProjectId && (!latest.exists() || latest.data()?.resourceType !== "checklist")) {
+            throw new Error("This checklist is no longer available in the shared project.");
+          }
+          if (!activeSharedProjectId && latest.exists() && latest.data().deleted === true) {
             throw new Error("This shared checklist has been deleted by a household member.");
           }
-          const remoteItems = latest.exists() && Array.isArray(latest.data().items) ? latest.data().items.map(normalizeItem) : [];
+          const remoteItems = activeSharedProjectId
+            ? (Array.isArray(latest.data().payload?.items) ? latest.data().payload.items.map(normalizeItem) : [])
+            : (latest.exists() && Array.isArray(latest.data().items) ? latest.data().items.map(normalizeItem) : []);
           const merged = mergeItems(baseCloudItems || [], data, remoteItems);
-          transaction.set(cloudDocument(), {
-            items: merged,
-            name: activeWorkspaceId
-              ? (workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist")
-              : (personalChecklistEntries.find(entry => entry.id === activePersonalChecklistId)?.name || DEFAULT_CHECKLIST_NAME),
-            type: DEFAULT_CHECKLIST_TYPE,
-            updatedAt: serverTimestamp(),
-            schemaVersion: 1
-          });
+          if (activeSharedProjectId) {
+            const payload = latest.data().payload && typeof latest.data().payload === "object" ? latest.data().payload : {};
+            transaction.set(cloudDocument(), {
+              resourceType: "checklist",
+              title: String(latest.data().title || payload.name || "Checklist").slice(0, 120),
+              payload: { ...payload, items: merged },
+              updatedAt: serverTimestamp(), schemaVersion: 1
+            });
+          } else {
+            transaction.set(cloudDocument(), {
+              items: merged,
+              name: workspaceEntries.find(entry => entry.id === activeWorkspaceId)?.name || "Shared checklist",
+              type: DEFAULT_CHECKLIST_TYPE, updatedAt: serverTimestamp(), schemaVersion: 1
+            });
+          }
           return merged;
         });
         baseCloudItems = mergedItems.map(item => ({ ...item }));
@@ -2224,7 +2236,8 @@ function queueCloudSave() {
       pendingCloudItems = null;
 
       cloudSaveError = null;
-      setCloudStatus(activeWorkspaceId ? "Shared planner is synced" : "Cloud sync is on", activeWorkspaceId ? "Your changes are saved and visible to household members." : "Your changes are saved and available on your other devices.", "Synced");
+      setCloudStatus(activeSharedProjectId ? "Shared project is synced" : activeWorkspaceId ? "Legacy shared checklist is synced" : "Cloud sync is on",
+        activeSharedProjectId ? "Your changes are saved and visible to every project member." : activeWorkspaceId ? "Your changes are shared with household members." : "Your changes are saved and available on your other devices.", "Synced");
     } catch (error) {
       cloudSaveError = error;
       setCloudStatus(
