@@ -692,7 +692,20 @@ async function loadWorkspaceEntries(user) {
     try {
       const remote = await loadSharedProject(db, entry.id);
       if (!remote) return null;
-      if (remote.deleted === true) { deletedSharedProjectIds.push(entry.id); return null; }
+      if (remote.deleted === true) {
+        // If the owner reloads during a partially completed deletion, finish
+        // removing the remaining resources before revoking the owner membership.
+        if (remote.ownerUid === user.uid) {
+          const remainingResources = await getDocs(sharedProjectResourcesRef(db, entry.id));
+          for (let offset = 0; offset < remainingResources.docs.length; offset += 400) {
+            const batch = writeBatch(db);
+            for (const resource of remainingResources.docs.slice(offset, offset + 400)) batch.delete(resource.ref);
+            await batch.commit();
+          }
+        }
+        deletedSharedProjectIds.push(entry.id);
+        return null;
+      }
       const previous = previousSharedProjects.find(project => project.sharedProjectId === entry.id);
       return {
         id: entry.id, name: remote.name || entry.name || "Shared project",
