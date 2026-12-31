@@ -17,7 +17,8 @@ import {
   normalizeProjectNotebook,
   mergeProjectNotebook,
   loadLocalProjectNotebook,
-  saveLocalProjectNotebook
+  saveLocalProjectNotebook,
+  removeLocalProjectNotebook
 } from "./notes.js";
 
 const $ = id => document.getElementById(id);
@@ -99,6 +100,9 @@ async function loadNotebook(user) {
         if (!snapshotUpdate.exists()) {
           if (sharedProjectId) {
             sharedNotebookDeleted = true;
+            if (saveTimer) clearTimeout(saveTimer);
+            saveTimer = null;
+            removeLocalProjectNotebook(notebookId);
             loaded = false;
             $("notePageTitle").disabled = true;
             $("notePageContent").disabled = true;
@@ -108,6 +112,9 @@ async function loadNotebook(user) {
         }
         if (sharedProjectId && snapshotUpdate.data()?.deleted === true) {
           sharedNotebookDeleted = true;
+          if (saveTimer) clearTimeout(saveTimer);
+          saveTimer = null;
+          removeLocalProjectNotebook(notebookId);
           loaded = false;
           $("notePageTitle").disabled = true;
           $("notePageContent").disabled = true;
