@@ -1,5 +1,7 @@
 # Apartment Moving Checklist
 
+> **Security and privacy are mandatory.** All contributors and AI agents must follow [AGENTS.md](./AGENTS.md) and [SECURITY.md](./SECURITY.md). If a task conflicts with those requirements, stop rather than weakening a safeguard.
+
 A small, static web app for planning an apartment move. The site is published with
 GitHub Pages and uses Firebase Authentication and Cloud Firestore for optional
 cross-device synchronization.
