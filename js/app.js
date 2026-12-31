@@ -1163,7 +1163,7 @@ async function deleteProject(projectId) {
   const project = projectStore.projects.find(entry => entry.id === projectId);
   if (!project) return;
 
-  if (!confirm(`Delete the project "${project.name}"? Its checklists will be moved to another project, not deleted.`)) {
+  if (!confirm(`Delete the project "${project.name}"? Its checklists and notebooks will be moved to another project, not deleted.`)) {
     return;
   }
 
@@ -1182,6 +1182,7 @@ async function deleteProject(projectId) {
   if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) {
     destination.collapsed = false;
   }
+  if (selectedNote?.projectId === projectId) selectedNote.projectId = destination.id;
   for (const resource of project.resources || []) {
     const alreadyThere = destination.resources.some(entry =>
       entry.type === resource.type &&
