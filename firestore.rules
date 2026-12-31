@@ -129,9 +129,7 @@ service cloud.firestore {
           && (
             (
               'memberCount' in resource.data
-              && request.resource.data.memberCount
-                == resource.data.memberCount
-                  - (exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)) ? 1 : 0)
+              && request.resource.data.memberCount == (resource.data.memberCount > 0 ? resource.data.memberCount - 1 : 0)
             )
             || (!('memberCount' in resource.data) && request.resource.data.memberCount == 0)
           )
