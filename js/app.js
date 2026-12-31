@@ -776,11 +776,13 @@ function renderWorkspaceTabs() {
       const resourcesHtml = openEntries.length
         ? openEntries.map(({ entry }) => {
             const isActive = cloudUser
-              ? (entry.kind === "shared"
-                  ? activeWorkspaceId === entry.id
-                  : !activeWorkspaceId && activePersonalChecklistId === entry.id)
+              ? (entry.kind === "project"
+                  ? activeSharedProjectId === entry.projectId && activeSharedProjectChecklistId === entry.id
+                  : entry.kind === "shared"
+                    ? activeWorkspaceId === entry.id
+                    : !activeWorkspaceId && !activeSharedProjectId && activePersonalChecklistId === entry.id)
               : activeLocalChecklistId === entry.id;
-            const kindLabel = entry.kind === "shared" ? "Shared" : "Personal";
+            const kindLabel = entry.kind === "project" ? "Shared project" : entry.kind === "shared" ? "Legacy shared" : "Personal";
             return `
               <div class="project-resource-row ${isActive ? "active" : ""}">
                 <button
@@ -788,12 +790,13 @@ function renderWorkspaceTabs() {
                   type="button"
                   data-select-checklist="${escapeHtml(entry.id)}"
                   data-kind="${entry.kind}"
+                  data-project-id="${escapeHtml(entry.projectId || project.sharedProjectId || "")}"
                   aria-current="${isActive ? "page" : "false"}"
                   title="${kindLabel} checklist · ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
                 >
                   <span class="project-resource-icon" aria-hidden="true">${entry.kind === "shared" ? "↗" : "☷"}</span>
                   <span class="project-resource-label">${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}</span>
-                  ${entry.kind === "shared" ? '<span class="project-resource-kind">Shared</span>' : ""}
+                  ${entry.kind === "project" ? '<span class="project-resource-kind">Project</span>' : entry.kind === "shared" ? '<span class="project-resource-kind">Legacy</span>' : ""}
                 </button>
                 <button
                   class="project-resource-move"
@@ -801,7 +804,8 @@ function renderWorkspaceTabs() {
                   data-move-project-checklist="${escapeHtml(entry.id)}"
                   data-kind="${entry.kind}"
                   aria-label="Move ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)} to another project"
-                  title="Move to another project"
+                  title="${entry.kind === "project" ? "A shared project resource stays inside its shared project" : "Move to another project"}"
+                  ${entry.kind === "project" ? "disabled" : ""}
                 >⇢</button>
                 <button
                   class="project-resource-close"
@@ -904,9 +908,12 @@ function renderWorkspaceTabs() {
               <span class="project-nav-count">${resourceCount}</span>
             </button>
             <div class="project-nav-actions">
+              ${project.sharedProjectId
+                ? '<button type="button" data-copy-project-invite="${escapeHtml(project.sharedProjectId)}" aria-label="Invite someone to ${escapeHtml(project.name)}" title="Copy project invitation">↗</button>'
+                : '<button type="button" data-share-project="${escapeHtml(project.id)}" aria-label="Share ${escapeHtml(project.name)}" title="Share project">⇧</button>'}
               <button type="button" data-add-project-checklist="${escapeHtml(project.id)}" aria-label="Add checklist to ${escapeHtml(project.name)}" title="Add checklist">＋</button>
               <button type="button" data-rename-project="${escapeHtml(project.id)}" aria-label="Rename ${escapeHtml(project.name)}" title="Rename project">✎</button>
-              <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="Delete ${escapeHtml(project.name)}" title="Delete project">🗑</button>
+              <button type="button" data-delete-project="${escapeHtml(project.id)}" aria-label="${project.sharedProjectId && project.ownerUid !== cloudUser?.uid ? "Leave" : "Delete"} ${escapeHtml(project.name)}" title="${project.sharedProjectId && project.ownerUid !== cloudUser?.uid ? "Leave shared project" : "Delete project"}">🗑</button>
             </div>
           </div>
           ${expanded ? `
@@ -934,8 +941,15 @@ function renderWorkspaceTabs() {
     projectList.querySelectorAll("[data-select-checklist]").forEach(button => {
       button.onclick = () => {
         closeProjectSidebarOnMobile();
-        void switchChecklist(button.dataset.kind, button.dataset.selectChecklist);
+        void switchChecklist(button.dataset.kind, button.dataset.selectChecklist, button.dataset.projectId);
       };
+    });
+
+    projectList.querySelectorAll("[data-share-project]").forEach(button => {
+      button.onclick = () => void shareProject(button.dataset.shareProject);
+    });
+    projectList.querySelectorAll("[data-copy-project-invite]").forEach(button => {
+      button.onclick = () => void copyProjectInvitation(button.dataset.copyProjectInvite);
     });
 
     projectList.querySelectorAll("[data-close-project-checklist]").forEach(button => {
