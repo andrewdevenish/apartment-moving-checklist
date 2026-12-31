@@ -687,6 +687,7 @@ async function loadWorkspaceEntries(user) {
   projectStore = normalizeProjectStore(savedProjectIndex, availableChecklistEntries, activeProjectResource);
   const previousSharedProjects = Array.isArray(savedProjectIndex?.projects) ? savedProjectIndex.projects : [];
   const deletedSharedProjectIds = [];
+  const deletedSharedProjectOwnerIds = new Set();
   const inaccessibleSharedProjectIds = [];
   const sharedProjects = (await Promise.all(workspaceEntries.filter(entry => entry.type === "project").map(async entry => {
     try {
@@ -696,6 +697,7 @@ async function loadWorkspaceEntries(user) {
         // If the owner reloads during a partially completed deletion, finish
         // removing the remaining resources before revoking the owner membership.
         if (remote.ownerUid === user.uid) {
+          deletedSharedProjectOwnerIds.add(entry.id);
           const remainingResources = await getDocs(sharedProjectResourcesRef(db, entry.id));
           for (let offset = 0; offset < remainingResources.docs.length; offset += 400) {
             const batch = writeBatch(db);
@@ -733,7 +735,20 @@ async function loadWorkspaceEntries(user) {
           const householdReference = doc(db, "households", projectId);
           const [membership, household] = await Promise.all([transaction.get(membershipReference), transaction.get(householdReference)]);
           if (!membership.exists()) return;
-          if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
+          if (membership.data().role === "owner" && deletedSharedProjectOwnerIds.has(projectId) && household.exists() && household.data().ownerUid === user.uid) {
+            const markerReference = checklistRef(db, projectId);
+            const marker = await transaction.get(markerReference);
+            if (!marker.exists() || marker.data()?.deleted !== true) {
+              transaction.set(markerReference, {
+                items: [], name: "Deleted shared checklist", deleted: true,
+                deletedAt: serverTimestamp(), updatedAt: serverTimestamp(), schemaVersion: 1
+              });
+            }
+            const count = Number.isInteger(household.data().memberCount) ? household.data().memberCount : 1;
+            transaction.update(householdReference, {
+              ownerUid: null, name: "Deleted shared checklist", memberCount: Math.max(0, count - 1)
+            });
+          } else if (membership.data().role === "member" && household.exists() && Number.isInteger(household.data().memberCount)) {
             transaction.update(householdReference, { memberCount: Math.max(0, household.data().memberCount - 1) });
           }
           transaction.delete(membershipReference);
