@@ -410,11 +410,12 @@ function notebookResource(project, notebookId) {
   );
 }
 
-function makeNotePageUrl(projectId, notebookId, pageId) {
+function makeNotePageUrl(projectId, notebookId, pageId, sharedProject = false) {
   const url = new URL("./note.html", location.href);
   url.searchParams.set("project", projectId);
   url.searchParams.set("notebook", notebookId);
   url.searchParams.set("page", pageId);
+  if (sharedProject) url.searchParams.set("shared", "1");
   return url.href;
 }
 
@@ -1070,7 +1071,8 @@ function renderWorkspaceTabs() {
         if (!page || !projectId) return;
         try {
           await flushNotebookSave(notebookId, saveState);
-          location.href = makeNotePageUrl(projectId, notebookId, page.id);
+          const project = projectStore.projects.find(entry => entry.id === projectId);
+          location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
         } catch (error) {
           notify("The note could not be saved before opening the page: " + error.message);
         }
@@ -1084,7 +1086,8 @@ function renderWorkspaceTabs() {
         const popup = window.open("about:blank", "_blank", "popup=yes,width=900,height=760,resizable=yes,scrollbars=yes");
         if (!popup) return notify("Your browser blocked the pop-out window. Allow pop-ups for this site and try again.");
         void flushNotebookSave(notebookId, saveState).then(() => {
-          popup.location.href = makeNotePageUrl(projectId, notebookId, page.id);
+          const project = projectStore.projects.find(entry => entry.id === projectId);
+          popup.location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
         }).catch(error => {
           popup.close();
           notify("The note could not be saved before opening the pop-out: " + error.message);
