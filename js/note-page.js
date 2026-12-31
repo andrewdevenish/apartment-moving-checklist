@@ -22,6 +22,8 @@ import {
 } from "./notes.js";
 
 const $ = id => document.getElementById(id);
+$("notePageTitle").disabled = true;
+$("notePageContent").disabled = true;
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project") || "";
 const notebookId = params.get("notebook") || "";
@@ -174,6 +176,10 @@ async function loadNotebook(user) {
     renderNotebook();
     loaded = true;
   } catch (error) {
+    if (!notebook) {
+      $("notePageTitle").disabled = true;
+      $("notePageContent").disabled = true;
+    }
     setStatus("Could not load this notebook: " + error.message, true);
   }
 }
