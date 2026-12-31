@@ -861,6 +861,10 @@ function renderWorkspaceTabs() {
         page.title = titleInput.value.trim().slice(0, 80) || "Untitled page";
         page.content = contentInput.value.slice(0, 20000);
         page.updatedAt = Date.now();
+        const pageButton = [...projectList.querySelectorAll("[data-select-note-page]")]
+          .find(button => button.dataset.selectNotePage === pageId);
+        const pageLabel = pageButton?.querySelector("span:last-child");
+        if (pageLabel) pageLabel.textContent = page.title;
         notebook.updatedAt = Date.now();
         queueNotebookSave(notebookId, saveState);
       };
@@ -1243,11 +1247,13 @@ async function deleteProject(projectId) {
     remaining = [createProjectRecord(DEFAULT_PROJECT_NAME)];
   }
 
-  const destination = remaining[0];
   const notebooksToMove = (project.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length;
-  const destinationNotebooks = (destination.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length;
-  if (destinationNotebooks + notebooksToMove > MAX_NOTEBOOKS_PER_PROJECT) {
-    return notify("This project has more notebooks than the destination can hold. Move or delete some notebooks first.");
+  const destination = remaining.find(candidate =>
+    (candidate.resources || []).filter(resource => resource.type === PROJECT_RESOURCE_TYPES.NOTES).length +
+      notebooksToMove <= MAX_NOTEBOOKS_PER_PROJECT
+  );
+  if (!destination) {
+    return notify("There is not enough notebook space in another project. Move or delete some notebooks first.");
   }
   if (activeProjectId === projectId || !remaining.some(entry => entry.id === activeProjectId)) {
     destination.collapsed = false;
