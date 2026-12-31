@@ -8,7 +8,8 @@ cross-device synchronization.
 
 ```text
 .
-├── index.html          # Page structure and accessible element IDs
+├── index.html          # Checklist app and project sidebar
+├── note.html           # Standalone notebook page
 ├── css/
 │   └── styles.css      # Theme, layout, responsive rules, and print styles
 ├── js/
