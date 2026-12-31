@@ -1,9 +1,9 @@
 /*
  * Project notebooks.
  *
- * Each notebook is a separate feature record. Projects store only a reference
- * to the notebook, while the notebook's pages and text live in their own
- * Firestore workspace document or browser-storage record.
+ * Private projects reference notebook documents stored under the account.
+ * Shared projects store complete notebook records beneath their shared project
+ * so every member can collaborate using the project membership boundary.
  */
 
 export const PROJECT_NOTES_STORAGE_KEY = "apartmentMovingNotes.v1";
