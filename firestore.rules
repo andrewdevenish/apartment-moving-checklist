@@ -207,7 +207,7 @@ service cloud.firestore {
 
       // Every resource in a shared project inherits the same member access boundary.
       match /project/{documentId} {
-        allow read: if documentId == 'current' && isActiveSharedProject(householdId);
+        allow read: if documentId == 'current' && isHouseholdMember(householdId);
 
         allow create: if documentId == 'current'
           && isHouseholdMember(householdId)
@@ -240,7 +240,8 @@ service cloud.firestore {
 
       match /resources/{resourceId} {
         allow read: if isActiveSharedProject(householdId);
-        allow create, update: if isActiveSharedProject(householdId)
+
+        allow create: if isActiveSharedProject(householdId)
           && resourceId.size() > 0
           && resourceId.size() <= 128
           && request.resource.data.resourceType in [
@@ -251,10 +252,41 @@ service cloud.firestore {
           && request.resource.data.payload is map
           && request.resource.data.updatedAt == request.time
           && request.resource.data.schemaVersion == 1
+          && !('deleted' in request.resource.data)
           && request.resource.data.keys().hasOnly([
             'resourceType', 'title', 'payload', 'updatedAt', 'schemaVersion'
           ]);
-        allow delete: if isActiveSharedProject(householdId);
+
+        allow update: if isActiveSharedProject(householdId)
+          && resource.data.deleted != true
+          && request.resource.data.updatedAt == request.time
+          && (
+            (
+              !('deleted' in request.resource.data)
+              && request.resource.data.resourceType in [
+                'checklist', 'notes', 'tasks', 'calendar', 'budget', 'files'
+              ]
+              && request.resource.data.title is string
+              && request.resource.data.title.size() <= 120
+              && request.resource.data.payload is map
+              && request.resource.data.schemaVersion == 1
+              && request.resource.data.keys().hasOnly([
+                'resourceType', 'title', 'payload', 'updatedAt', 'schemaVersion'
+              ])
+            ) || (
+              request.resource.data.deleted == true
+              && request.resource.data.resourceType == resource.data.resourceType
+              && request.resource.data.title == resource.data.title
+              && request.resource.data.payload == resource.data.payload
+              && request.resource.data.schemaVersion == resource.data.schemaVersion
+              && request.resource.data.deletedAt is timestamp
+              && request.resource.data.keys().hasOnly([
+                'resourceType', 'title', 'payload', 'updatedAt', 'schemaVersion', 'deleted', 'deletedAt'
+              ])
+            )
+          );
+
+        allow delete: if isSharedProjectOwner(householdId);
       }
 
       match /checklist/{documentId} {
