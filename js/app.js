@@ -3552,15 +3552,8 @@ $("signOutBtn").onclick = async () => {
   }
 };
 
-// Load local data, save any starter-list additions, and draw the first view.
-setup();
-save();
-renderWorkspaceTabs();
-applyProjectSidebarLayout();
-void saveProjectIndex();
-render();
-setAuthControls(false);
-
+// Do not render browser-local checklist or notebook content until owner auth succeeds.
+let appInitialized = false;
 const OWNER_UID = "hpAeTN9r4jfTBkTMa13CGOzKlze2";
 document.addEventListener("focusout", event => {
   if (event.target && event.target.matches("input, select, textarea, button")) setTimeout(applyPendingCloudItems, 0);
@@ -3574,6 +3567,15 @@ onAuthStateChanged(auth, async user => {
   }
   if (user) {
     document.body.classList.add("owner-access-granted");
+    if (!appInitialized) {
+      setup();
+      save();
+      renderWorkspaceTabs();
+      applyProjectSidebarLayout();
+      void saveProjectIndex();
+      render();
+      appInitialized = true;
+    }
       if (notebookCacheOwner && notebookCacheOwner !== user.uid) {
         try {
           await flushPendingNotebookSaves();
@@ -3681,8 +3683,6 @@ onAuthStateChanged(auth, async user => {
       cloudUnsubscribe();
       cloudUnsubscribe = null;
     }
-    setAuthControls(false);
-    render();
     cloudSignOutInProgress = false;
 
     if (!$("cloudHeading").textContent.startsWith("Signed out")) {
