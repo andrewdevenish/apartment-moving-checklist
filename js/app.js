@@ -3574,8 +3574,6 @@ onAuthStateChanged(auth, async user => {
   }
   if (user) {
     document.body.classList.add("owner-access-granted");
-    const authDialog = $("authDialog");
-    if (authDialog?.open) authDialog.close();
       if (notebookCacheOwner && notebookCacheOwner !== user.uid) {
         try {
           await flushPendingNotebookSaves();
