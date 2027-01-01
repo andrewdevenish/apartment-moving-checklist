@@ -153,9 +153,11 @@
       <h2>8. Security and administrator access</h2>
       <p>The website uses HTTPS, and Google states that Firebase encrypts data in transit and
         encrypts supported services, including Firebase Authentication and Cloud Firestore, at
-        rest. The application also uses Firebase Authentication and Firestore security rules to
-        control access. These safeguards reduce risk but cannot guarantee that information will
-        never be accessed, lost, or disclosed improperly.</p>
+        rest. The application checks the authorized Firebase user ID before displaying workspace
+        pages, and the source Firestore rules restrict every existing data path to that same ID.
+        The Firestore rules must still be published in Firebase Console before this backend
+        restriction is active. These safeguards reduce risk but cannot guarantee that information
+        will never be accessed, lost, or disclosed improperly.</p>
       <p><strong>Cloud checklist content is not end-to-end encrypted by this application.</strong>
         The site operator owns or administers the Firebase project and may technically be able
         to access cloud-stored records through the Firebase console or other privileged
