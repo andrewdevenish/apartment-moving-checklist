@@ -1,5 +1,5 @@
 /*
- * Apartment Moving Checklist — application entry point.
+ * Ordyn — application entry point.
  *
  * This module coordinates the page. Feature-specific rules are imported from
  * focused modules:
@@ -3361,7 +3361,7 @@ $("newProjectBtn").onclick = async () => {
     activeProjectId = project.id;
     await saveProjectIndex();
     await createPersonalChecklist(DEFAULT_CHECKLIST_NAME, project.id);
-    notify(`"${name}" created with a new moving checklist.`);
+    notify(`"${name}" created with a new checklist.`);
   } catch (error) {
     notify("Could not create project: " + error.message);
   }

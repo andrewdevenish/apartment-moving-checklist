@@ -1,10 +1,10 @@
-# Apartment Moving Checklist
+# Ordyn
 
 > **Security and privacy are mandatory.** All contributors and AI agents must follow [AGENTS.md](./AGENTS.md) and [SECURITY.md](./SECURITY.md). If a task conflicts with those requirements, stop rather than weakening a safeguard.
 
-A small, static web app for planning an apartment move. The site is published with
-GitHub Pages and uses Firebase Authentication and Cloud Firestore for optional
-cross-device synchronization.
+Ordyn is a lightweight project-management workspace for organizing projects, checklists,
+notes, and shared work. The site is published with GitHub Pages and uses Firebase
+Authentication and Cloud Firestore for optional cross-device synchronization.
 
 ## Project layout
 
@@ -64,8 +64,8 @@ The per-user tab metadata is kept separately from item content:
 `users/{userId}/workspaces/personal-checklists` stores personal checklist IDs,
 names, and type identifiers; and
 `users/{userId}/workspaces/closed-tabs` stores that user's closed-tab state.
-None of these index documents contains checklist items. The current supported
-type is `moving`; its registry and browser collection helpers live in
+None of these index documents contains checklist items. The current legacy checklist family is internally identified as `moving`; its registry
+and browser collection helpers live in
 `js/checklists.js`. New personal checklists are initialized from the same
 generic starter list shown to new users.
 
@@ -143,7 +143,7 @@ Project invitations are accepted only while the project is active. Membership cr
   Removing a legacy shared tab only removes it from the current user's index;
   it does not delete data for other household members.
 - **Public GitHub repository:** the repository contains application source,
-  generic starter checklist content, and public Firebase web-app configuration.
+  generic starter content, and public Firebase web-app configuration.
   It does not contain users' personal checklist documents or browser storage.
   The deployed Firestore security rules must match `firestore.rules` so personal
   documents stay restricted to their signed-in owner.
@@ -151,7 +151,7 @@ Project invitations are accepted only while the project is active. Membership cr
 Closing a tab hides it without deleting its data. Closed personal checklists can
 be reopened or permanently deleted from the **Closed** menu. When the last open
 tab is closed, a fresh starter checklist is opened automatically. Every new
-personal checklist starts from the public moving-checklist template.
+personal checklist starts from the public starter template.
 
 ## Public privacy policy
 
