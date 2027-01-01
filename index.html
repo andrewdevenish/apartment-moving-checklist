@@ -19,7 +19,7 @@
     <button class="btn project-sidebar-toggle" id="toggleProjectSidebar" type="button" aria-expanded="true" aria-controls="projectSidebar">
       <span aria-hidden="true">☰</span> <span>Projects</span>
     </button>
-    <button class="btn account-button" id="accountButton" type="button">Sign in / register</button>
+    <button class="btn account-button" id="accountButton" type="button">Sign in</button>
   </div>
 
   <div class="app-layout" id="appLayout">
@@ -248,18 +248,16 @@
 
   <dialog id="authDialog" class="account-dialog">
     <form class="account-dialog-card" id="authForm">
-      <button class="dialog-close" id="closeAuthDialog" type="button" aria-label="Close">×</button>
-      <div class="eyebrow">Ordyn</div>
-      <h2>Sign in or create an account</h2>
-      <p class="small">Sign in to keep your checklists synchronized across your devices, or create an account to get started. This browser stays signed in until you sign out. New accounts require a password of at least eight characters.</p>
+      <div class="eyebrow">Ordyn · Restricted access</div>
+      <h2>Sign in to continue</h2>
+      <p class="small">This workspace is temporarily restricted to its owner. Sign in with the authorized account to continue.</p>
       <label for="authEmail">Email address</label>
       <input class="cloud-auth-input" id="authEmail" type="email" autocomplete="username" placeholder="Email address" required>
       <label for="authPassword">Password</label>
-      <input class="cloud-auth-input" id="authPassword" type="password" autocomplete="current-password" placeholder="Password (8+ for new accounts)" required>
+      <input class="cloud-auth-input" id="authPassword" type="password" autocomplete="current-password" placeholder="Password" required>
       <p class="small" id="authDialogMessage" role="status" aria-live="polite"></p>
       <div class="account-dialog-actions">
         <button class="btn primary" id="signInBtn" type="submit">Sign in</button>
-        <button class="btn" id="createAccountBtn" type="button">Create account</button>
       </div>
       <div class="account-divider"><span>or</span></div>
       <button class="btn google-auth-button" id="googleSignInBtn" type="button">Continue with Google</button>
