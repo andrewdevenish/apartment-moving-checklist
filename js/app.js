@@ -980,7 +980,7 @@ function renderWorkspaceTabs() {
                   aria-label="Move ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)} to another project"
                   title="${entry.kind === "project" ? "A shared project resource stays inside its shared project" : "Move to another project"}"
                   ${entry.kind === "project" ? "disabled" : ""}
-                >⇢</button>
+                >Move</button>
                 <button
                   class="project-resource-close"
                   type="button"
@@ -1053,7 +1053,7 @@ function renderWorkspaceTabs() {
                 </button>
                 <div class="project-notebook-actions">
                   <button type="button" data-rename-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Rename notebook" title="Rename notebook">✎</button>
-                  <button type="button" data-move-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Move notebook to another project" title="${project.sharedProjectId ? "Shared notebooks stay inside their project" : "Move notebook"}" ${project.sharedProjectId ? "disabled" : ""}>⇢</button>
+                  <button type="button" data-move-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Move notebook to another project" title="${project.sharedProjectId ? "Shared notebooks stay inside their project" : "Move notebook"}" ${project.sharedProjectId ? "disabled" : ""}>Move</button>
                   <button type="button" data-delete-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Delete notebook" title="Delete notebook">×</button>
                 </div>
               </div>
