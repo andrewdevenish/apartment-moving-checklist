@@ -11,7 +11,6 @@
  */
 
 import {
-  PREVIEW_MODE,
   auth,
   db,
   doc,
@@ -26,7 +25,6 @@ import {
   serverTimestamp,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
   linkWithPopup,
@@ -2286,7 +2284,7 @@ function setCloudStatus(heading, message, state) {
 function setAuthControls(signedIn) {
   const accountButton = $("accountButton");
   if (accountButton) {
-    accountButton.textContent = signedIn ? "My account" : "Sign in / register";
+    accountButton.textContent = signedIn ? "My account" : "Sign in";
     accountButton.onclick = async () => {
       if (!signedIn) {
         $("authDialog").showModal();
@@ -2304,7 +2302,6 @@ function setAuthControls(signedIn) {
   $("authEmail").classList.toggle("hidden", signedIn);
   $("authPassword").classList.toggle("hidden", signedIn);
   $("signInBtn").classList.toggle("hidden", signedIn);
-  $("createAccountBtn").classList.toggle("hidden", signedIn);
   $("googleSignInBtn").classList.toggle("hidden", signedIn);
   $("workspaceTools").classList.toggle("hidden", !signedIn);
   $("signOutBtn").classList.add("hidden");
@@ -3290,11 +3287,12 @@ $("file").onchange = async event => {
 // Account controls and application startup
 // -----------------------------------------------------------------------------
 
-$("closeAuthDialog").onclick = () => $("authDialog").close();
-$("authDialog").addEventListener("click", event => {
-  if (event.target === $("authDialog")) $("authDialog").close();
-});
-
+$("authDialog").addEventListener("cancel", event => event.preventDefault());
+function showRequiredSignIn(message = "") {
+  const dialog = $("authDialog");
+  if (message) $("authDialogMessage").textContent = message;
+  if (!dialog.open) dialog.showModal();
+}
 $("authForm").onsubmit = async event => {
   event.preventDefault();
 
@@ -3326,26 +3324,6 @@ $("googleSignInBtn").onclick = async () => {
     const message = messages[error.code] || friendlyAuthMessage(error);
     $("authDialogMessage").textContent = message;
     setCloudStatus("Google sign-in failed", message, "Not signed in");
-  }
-};
-
-$("createAccountBtn").onclick = async () => {
-  if (!$("authForm").reportValidity()) return;
-  if ($("authPassword").value.length < 8) {
-    $("authDialogMessage").textContent = "Use a password with at least eight characters for a new account.";
-    return;
-  }
-  try {
-    await createUserWithEmailAndPassword(
-      auth,
-      $("authEmail").value.trim(),
-      $("authPassword").value
-    );
-    $("authPassword").value = "";
-  } catch (error) {
-    const message = friendlyAuthMessage(error);
-    $("authDialogMessage").textContent = message;
-    setCloudStatus("Account creation failed", message, "Not signed in");
   }
 };
 
@@ -3583,23 +3561,21 @@ void saveProjectIndex();
 render();
 setAuthControls(false);
 
-if (PREVIEW_MODE) {
-  $("authForm").classList.add("hidden");
-  setCloudStatus(
-    "Preview sandbox · local only",
-    "This copy is isolated from your live checklist. Changes stay in this browser and are not sent to Firebase. Export a backup if you want to keep your test changes.",
-    "Sandbox · not syncing"
-  );
-} else {
-  // Apply deferred cloud changes after the user leaves an interactive control.
-  document.addEventListener("focusout", event => {
-    if (event.target && event.target.matches("input, select, textarea, button")) {
-      setTimeout(applyPendingCloudItems, 0);
-    }
-  });
-
-  onAuthStateChanged(auth, async user => {
-    if (user) {
+const OWNER_UID = "hpAeTN9r4jfTBkTMa13CGOzKlze2";
+document.addEventListener("focusout", event => {
+  if (event.target && event.target.matches("input, select, textarea, button")) setTimeout(applyPendingCloudItems, 0);
+});
+onAuthStateChanged(auth, async user => {
+  document.body.classList.remove("owner-access-granted");
+  if (user && user.uid !== OWNER_UID) {
+    showRequiredSignIn("That account is not authorized to use this workspace.");
+    try { await signOut(auth); } catch { /* Keep the locked screen visible. */ }
+    return;
+  }
+  if (user) {
+    document.body.classList.add("owner-access-granted");
+    const authDialog = $("authDialog");
+    if (authDialog?.open) authDialog.close();
       if (notebookCacheOwner && notebookCacheOwner !== user.uid) {
         try {
           await flushPendingNotebookSaves();
@@ -3661,6 +3637,7 @@ if (PREVIEW_MODE) {
       return;
     }
 
+    showRequiredSignIn();
     // Authentication can also end outside the sign-out button (for
     // example, an expired session). Stop scheduling new writes and flush any
     // queued save while the original account and workspace are still active.
@@ -3717,5 +3694,4 @@ if (PREVIEW_MODE) {
         "Local changes are saved in this browser."
       );
     }
-  });
-}
+ });
