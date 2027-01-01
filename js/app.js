@@ -255,11 +255,6 @@ function unsubscribeSharedProject(projectId) {
   }
 }
 
-function clearSharedProjectSubscriptions() {
-  for (const unsubscribe of sharedProjectSubscriptions.values()) unsubscribe();
-  sharedProjectSubscriptions.clear();
-}
-
 function projectResourceFromSnapshot(snapshot) {
   const resource = snapshot.data() || {};
   if (resource.deleted === true) return null;
@@ -3146,10 +3141,6 @@ $("form").onsubmit = event => {
   }
 
   if (!name || !category) return;
-
-  const previousItem = editingItemId
-    ? data.find(item => item.id === editingItemId)
-    : null;
 
   const item = {
     id: editingItemId || `custom-${Date.now()}`,
