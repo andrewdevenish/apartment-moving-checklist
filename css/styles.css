@@ -1,5 +1,5 @@
 /* Hide app content until the authorized Firebase account is verified. */
-body:not(.owner-access-granted) > :not(#authDialog):not(script) { display: none !important; }
+body.app-page:not(.owner-access-granted) > :not(#authDialog):not(script) { display: none !important; }
 #authDialog[open] { z-index: 2147483000; }
 #authDialog[open]::backdrop { background: rgba(3, 10, 22, .94); }
 
