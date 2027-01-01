@@ -1,4 +1,4 @@
-# AGENTS.md — Apartment Moving Checklist
+# AGENTS.md — Ordyn
 
 ## Project overview
 - Repository: `andrewdevenish/apartment-moving-checklist`
@@ -9,7 +9,10 @@
 - Firebase project ID: `apartment-moving-checklist`
 - Personal Firestore data path: `users/{userId}/checklist/{checklistId}`
 
-This is an actively used personal application. Preserve existing user data and working behaviour. The owner is not a professional developer; explain technical changes and risks in plain English.
+The product is branded as **Ordyn**. Older repository paths, Firebase project IDs, browser-storage keys,
+Firestore document paths, and the internal `moving` checklist type are legacy technical identifiers;
+do not rename or migrate them as part of a branding change. This is an actively used personal
+application. Preserve existing user data and working behaviour. The owner is not a professional developer; explain technical changes and risks in plain English.
 
 ## Core working rules
 1. Read the current code before changing it. Do not rely on old conversation summaries or assumptions about the current implementation.
