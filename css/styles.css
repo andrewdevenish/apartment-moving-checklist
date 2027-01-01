@@ -996,7 +996,6 @@ dialog::backdrop {
 .workspace-join .cloud-auth-input{flex:1 1 260px}
 @media(max-width:650px){.workspace-actions .btn,.workspace-join .btn{flex:1 1 100%}}
 
-@media(max-width:650px){.workspace-actions .btn{flex:1 1 100%}}
 
 /* Browser-inspired checklist tabs. The type attribute is an extension point
    for future checklist families; the current app only creates moving lists. */
