@@ -996,18 +996,7 @@ dialog::backdrop {
 .workspace-join .cloud-auth-input{flex:1 1 260px}
 @media(max-width:650px){.workspace-actions .btn,.workspace-join .btn{flex:1 1 100%}}
 
-
-
-
-
-
-
-
-
-.workspace-tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.workspace-mode{margin-bottom:8px}
 @media(max-width:650px){.workspace-actions .btn{flex:1 1 100%}}
-
 
 /* Browser-inspired checklist tabs. The type attribute is an extension point
    for future checklist families; the current app only creates moving lists. */
@@ -1135,11 +1124,6 @@ dialog::backdrop {
   padding:0 1px;
 }
 
-
-
-
-
-
 #closedChecklistCount {
   display:inline-flex;
   align-items:center;
@@ -1241,7 +1225,6 @@ dialog::backdrop {
     justify-content:space-between;
   }
 }
-
 
 /* 11. Site footer and standalone privacy policy page */
 .site-footer {
@@ -1372,7 +1355,6 @@ dialog::backdrop {
   }
 }
 
-
 /* Keep the floating add action away from the checklist-tab controls on phones.
    It becomes a bottom-corner action instead of sharing the tabs' top-right space. */
 @media(max-width:760px) {
@@ -1388,7 +1370,6 @@ dialog::backdrop {
     padding-bottom:104px;
   }
 }
-
 
 /* Account entry point and sign-in dialog */
 .account-bar{display:flex;justify-content:flex-end;max-width:1240px;margin:0 auto;padding:12px 18px 0}
@@ -1409,7 +1390,6 @@ dialog::backdrop {
 .google-auth-button{width:100%}
 .account-dialog-note{text-align:center;font-size:11px;margin-top:7px!important}
 @media(max-width:650px){.account-bar{padding:10px 12px 0}.account-dialog-card{padding:25px 20px}}
-
 
 /* 12. Project workspace navigation */
 .account-bar {
@@ -1944,7 +1924,6 @@ dialog::backdrop {
   .project-sidebar { transition:none; }
 }
 
-
 /* Checklist resource move action */
 .project-resource-move {
   width:24px;
@@ -1995,7 +1974,6 @@ dialog::backdrop {
     justify-content:space-between;
   }
 }
-
 
 /* Project notebooks and the in-sidebar note editor */
 .project-notes-block {
