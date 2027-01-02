@@ -11,7 +11,7 @@ Authentication and Cloud Firestore for optional cross-device synchronization.
 ```text
 .
 ├── index.html          # Checklist app and project sidebar
-├── note.html           # Standalone notebook page
+├── note.html           # Full notebook hub with one tab per page
 ├── css/
 │   └── styles.css      # Theme, layout, responsive rules, and print styles
 ├── js/
@@ -91,8 +91,10 @@ three notebooks, and each notebook supports up to ten pages.
 
 Checklists and notebooks in a shared project are collaboratively editable by
 all members, including checklist items, costs, notes, and notebook pages. The
-standalone `note.html` page uses the same shared resource when it is opened from
-a shared project. Older shared-checklist records remain supported for existing
+full-page `note.html` notebook hub shows every page as a tab and opens directly
+on the selected page. It uses the same private or shared notebook resource as
+the sidebar editor, so edits continue to synchronize across both views.
+Older shared-checklist records remain supported for existing
 accounts, but new sharing is initiated from the project in the sidebar.
 
 Future tools must use the shared project resource contract: store the complete

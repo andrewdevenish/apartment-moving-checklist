@@ -182,6 +182,7 @@ let projectSidebarCollapsed = localStorage.getItem(PROJECT_SIDEBAR_COLLAPSED_KEY
 
 // Notebook text is stored separately from project metadata and checklist data.
 let selectedNote = null;
+let expandedNotebookEditorId = null;
 let notebookCache = new Map();
 let notebookCacheOwner = null;
 const notebookLoadPromises = new Map();
@@ -473,7 +474,7 @@ function notebookResource(project, notebookId) {
   );
 }
 
-function makeNotePageUrl(projectId, notebookId, pageId, sharedProject = false) {
+function makeNotePageUrl(projectId, notebookId, pageId = null, sharedProject = false) {
   const url = new URL("./note.html", location.href);
   if (
     (url.protocol !== "https:" && url.protocol !== "http:") ||
@@ -483,7 +484,7 @@ function makeNotePageUrl(projectId, notebookId, pageId, sharedProject = false) {
   }
   url.searchParams.set("project", projectId);
   url.searchParams.set("notebook", notebookId);
-  url.searchParams.set("page", pageId);
+  if (pageId) url.searchParams.set("page", pageId);
   if (sharedProject) url.searchParams.set("shared", "1");
   return url.href;
 }
@@ -503,7 +504,7 @@ function queueNotebookSave(notebookId, statusElement) {
   notebookSaveTimers.set(notebookId, timer);
 }
 
-/** Save immediately when leaving the editor, including before opening a pop-out. */
+/** Save immediately when leaving the editor, including before opening the full notebook page. */
 async function flushNotebookSave(notebookId, statusElement) {
   const timer = notebookSaveTimers.get(notebookId);
   if (timer) clearTimeout(timer);
@@ -579,6 +580,7 @@ function resetNotebookContext(owner) {
   notebookBaseSnapshots.clear();
   notebookCacheOwner = owner;
   selectedNote = null;
+  expandedNotebookEditorId = null;
 }
 
 function closeProjectSidebarOnMobile() {
@@ -1035,7 +1037,7 @@ function renderWorkspaceTabs() {
                   ＋ Add page <span>${notebook.pages.length}/${MAX_PAGES_PER_NOTEBOOK}</span>
                 </button>
                 ${activePage ? `
-                  <div class="project-notes-editor" data-notebook-id="${escapeHtml(resource.sourceId)}" data-page-id="${escapeHtml(activePage.id)}">
+                  <div class="project-notes-editor ${expandedNotebookEditorId === resource.sourceId ? "expanded" : ""}" data-notebook-id="${escapeHtml(resource.sourceId)}" data-page-id="${escapeHtml(activePage.id)}">
                     <div class="project-notes-editor-heading">
                       <span>EDITING PAGE</span>
                       <span class="project-note-save-state" data-note-save-state>Saved</span>
@@ -1043,8 +1045,8 @@ function renderWorkspaceTabs() {
                     <input class="project-note-title-input" data-note-title maxlength="80" aria-label="Page title" value="${escapeHtml(activePage.title)}">
                     <textarea class="project-note-content-input" data-note-content maxlength="20000" aria-label="Notes in ${escapeHtml(activePage.title)}" placeholder="Write your notes here…">${escapeHtml(activePage.content)}</textarea>
                     <div class="project-note-editor-actions">
-                      <button type="button" data-open-note-page>Open page</button>
-                      <button type="button" data-popout-note-page>Pop out ↗</button>
+                      <button type="button" data-expand-note-editor>${expandedNotebookEditorId === resource.sourceId ? "Collapse editor" : "Expand editor"}</button>
+                      <button type="button" data-open-note-page>Open notebook ↗</button>
                     </div>
                   </div>
                 ` : ""}
@@ -1058,6 +1060,7 @@ function renderWorkspaceTabs() {
                   <span class="project-notebook-count">${notebook ? `${notebook.pages.length}/${MAX_PAGES_PER_NOTEBOOK}` : ""}</span>
                 </button>
                 <div class="project-notebook-actions">
+                  <button type="button" data-open-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Open notebook in full page" title="Open notebook in full page">↗</button>
                   <button type="button" data-rename-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Rename notebook" title="Rename notebook">✎</button>
                   <button type="button" data-move-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Move notebook to another project" title="${project.sharedProjectId ? "Shared notebooks stay inside their project" : "Move notebook"}" ${project.sharedProjectId ? "disabled" : ""}>Move</button>
                   <button type="button" data-delete-project-notebook="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-label="Delete notebook" title="Delete notebook">×</button>
@@ -1147,6 +1150,9 @@ function renderWorkspaceTabs() {
     projectList.querySelectorAll("[data-select-project-notebook]").forEach(button => {
       button.onclick = () => void selectProjectNotebook(button.dataset.projectId, button.dataset.selectProjectNotebook);
     });
+    projectList.querySelectorAll("[data-open-project-notebook]").forEach(button => {
+      button.onclick = () => void openProjectNotebook(button.dataset.projectId, button.dataset.openProjectNotebook);
+    });
     projectList.querySelectorAll("[data-select-note-page]").forEach(button => {
       button.onclick = async () => {
         const { projectId, notebookId, selectNotePage: pageId } = button.dataset;
@@ -1210,36 +1216,28 @@ function renderWorkspaceTabs() {
       contentInput.addEventListener("input", updatePage);
       titleInput.addEventListener("blur", () => flushNotebookSave(notebookId, saveState));
       contentInput.addEventListener("blur", () => flushNotebookSave(notebookId, saveState));
+      editor.querySelector("[data-expand-note-editor]").onclick = () => {
+        expandedNotebookEditorId = expandedNotebookEditorId === notebookId ? null : notebookId;
+        renderWorkspaceTabs();
+      };
       editor.querySelector("[data-open-note-page]").onclick = async () => {
-        const page = notebookCache.get(notebookId)?.pages.find(entry => entry.id === pageId);
         const projectId = editor.closest("[data-project-id]")?.dataset.projectId || selectedNote?.projectId;
+        const page = notebookCache.get(notebookId)?.pages.find(entry => entry.id === pageId);
         if (!page || !projectId) return;
         try {
           await flushNotebookSave(notebookId, saveState);
           const project = projectStore.projects.find(entry => entry.id === projectId);
           location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
         } catch (error) {
-          notify("The note could not be saved before opening the page: " + error.message);
+          notify("The notebook could not be saved before opening it: " + error.message);
         }
       };
-      editor.querySelector("[data-popout-note-page]").onclick = () => {
-        const projectId = selectedNote?.projectId;
-        const page = notebookCache.get(notebookId)?.pages.find(entry => entry.id === pageId);
-        if (!projectId || !page) return;
-        // Open a blank popup synchronously within the click, then load the note
-        // after the latest sidebar changes have reached Firestore.
-        const popup = window.open("about:blank", "_blank", "popup=yes,width=900,height=760,resizable=yes,scrollbars=yes");
-        if (!popup) return notify("Your browser blocked the pop-out window. Allow pop-ups for this site and try again.");
-        // A pop-out must not retain a reference to the page containing private project data.
-        popup.opener = null;
-        void flushNotebookSave(notebookId, saveState).then(() => {
-          const project = projectStore.projects.find(entry => entry.id === projectId);
-          popup.location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
-        }).catch(error => {
-          popup.close();
-          notify("The note could not be saved before opening the pop-out: " + error.message);
-        });
-      };
+      if (editor.classList.contains("expanded") && !window.matchMedia("(max-width: 760px)").matches) {
+        const sidebarRight = $("projectSidebar")?.getBoundingClientRect().right || 258;
+        const left = Math.min(sidebarRight + 12, window.innerWidth - 320);
+        editor.style.left = `${left}px`;
+        editor.style.width = `${Math.max(320, Math.min(760, window.innerWidth - left - 24))}px`;
+      }
     }
 
     projectList.querySelectorAll("[data-rename-project]").forEach(button => {
@@ -1894,6 +1892,7 @@ async function selectProjectNotebook(projectId, notebookId) {
 
   if (selectedNote?.notebookId === notebookId) {
     selectedNote = null;
+    expandedNotebookEditorId = null;
     renderWorkspaceTabs();
     return;
   }
@@ -1903,8 +1902,29 @@ async function selectProjectNotebook(projectId, notebookId) {
   project.collapsed = false;
   const notebook = await loadProjectNotebook(notebookId, resource.title);
   selectedNote = { projectId, notebookId, pageId: notebook.pages[0]?.id || null };
+  expandedNotebookEditorId = null;
   await saveProjectIndex();
   renderWorkspaceTabs();
+}
+
+/** Open the full notebook hub; a notebook-level action starts on its first page. */
+async function openProjectNotebook(projectId, notebookId) {
+  const project = projectStore.projects.find(entry => entry.id === projectId);
+  const resource = notebookResource(project, notebookId);
+  if (!project || !resource) return;
+  try {
+    const notebook = await loadProjectNotebook(notebookId, resource.title);
+    if (selectedNote?.notebookId === notebookId) {
+      const editor = $("projectList")?.querySelector(".project-notes-editor");
+      const saveState = editor?.querySelector("[data-note-save-state]");
+      if (saveState) await flushNotebookSave(notebookId, saveState);
+    }
+    const firstPage = notebook.pages[0];
+    if (!firstPage) throw new Error("This notebook has no available pages.");
+    location.href = makeNotePageUrl(projectId, notebookId, firstPage.id, Boolean(project.sharedProjectId));
+  } catch (error) {
+    notify("Could not open notebook: " + error.message);
+  }
 }
 
 /** Change the page displayed by the sidebar editor. */
@@ -1915,6 +1935,7 @@ async function selectNotebookPage(projectId, notebookId, pageId) {
   const notebook = await loadProjectNotebook(notebookId, resource.title);
   if (!notebook.pages.some(page => page.id === pageId)) return;
   selectedNote = { projectId, notebookId, pageId };
+  expandedNotebookEditorId = null;
   activeProjectId = projectId;
   project.collapsed = false;
   renderWorkspaceTabs();
