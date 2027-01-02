@@ -12,6 +12,7 @@ import {
 } from "./firebase.js";
 
 import { sharedProjectResourceRef } from "./workspaces.js";
+import { isSafeDocumentId } from "./security.mjs";
 
 import {
   normalizeProjectNotebook,
@@ -91,6 +92,14 @@ async function loadNotebook(user) {
   signedInUser = nextUser;
   if (!projectId || !notebookId) {
     setStatus("This notebook link is incomplete.", true);
+    return;
+  }
+  if (
+    !isSafeDocumentId(projectId) ||
+    !isSafeDocumentId(notebookId) ||
+    (pageId && !isSafeDocumentId(pageId))
+  ) {
+    setStatus("This notebook link contains an invalid identifier.", true);
     return;
   }
 
