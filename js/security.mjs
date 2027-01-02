@@ -102,7 +102,7 @@ export function validateChecklistBackup(backup, fileSize) {
         throw new Error(`Backup item ${index + 1} has an invalid cost.`);
       }
       const cost = Number(item.cost);
-      if (!Number.isFinite(cost) || cost < 0 || cost > 1000000000) {
+      if (!Number.isFinite(cost) || cost < 0 || cost > Number.MAX_SAFE_INTEGER) {
         throw new Error(`Backup item ${index + 1} has an invalid cost.`);
       }
     }
