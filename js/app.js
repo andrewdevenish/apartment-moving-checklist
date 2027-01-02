@@ -961,7 +961,7 @@ function renderWorkspaceTabs() {
                   class="project-resource-select"
                   type="button"
                   data-select-checklist="${escapeHtml(entry.id)}"
-                  data-kind="${entry.kind}"
+                  data-kind="${escapeHtml(entry.kind)}"
                   data-project-id="${escapeHtml(entry.projectId || project.sharedProjectId || "")}"
                   aria-current="${isActive ? "page" : "false"}"
                   title="${kindLabel} checklist · ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
@@ -974,7 +974,7 @@ function renderWorkspaceTabs() {
                   class="project-resource-move"
                   type="button"
                   data-move-project-checklist="${escapeHtml(entry.id)}"
-                  data-kind="${entry.kind}"
+                  data-kind="${escapeHtml(entry.kind)}"
                   aria-label="Move ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)} to another project"
                   title="${entry.kind === "project" ? "A shared project resource stays inside its shared project" : "Move to another project"}"
                   ${entry.kind === "project" ? "disabled" : ""}
@@ -983,7 +983,7 @@ function renderWorkspaceTabs() {
                   class="project-resource-close"
                   type="button"
                   data-close-project-checklist="${escapeHtml(entry.id)}"
-                  data-kind="${entry.kind}"
+                  data-kind="${escapeHtml(entry.kind)}"
                   aria-label="Close ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
                   title="Close checklist"
                 >×</button>
@@ -1244,8 +1244,8 @@ function renderWorkspaceTabs() {
                 <span class="closed-checklist-stats">Loading checklist details…</span>
               </div>
               <div class="closed-checklist-actions">
-                <button class="btn" type="button" data-reopen-tab="${escapeHtml(entry.id)}" data-kind="${entry.kind}">Reopen</button>
-                <button class="btn closed-delete" type="button" data-delete-tab="${escapeHtml(entry.id)}" data-kind="${entry.kind}">${removeLabel}</button>
+                <button class="btn" type="button" data-reopen-tab="${escapeHtml(entry.id)}" data-kind="${escapeHtml(entry.kind)}">Reopen</button>
+                <button class="btn closed-delete" type="button" data-delete-tab="${escapeHtml(entry.id)}" data-kind="${escapeHtml(entry.kind)}">${removeLabel}</button>
               </div>
             </div>
           `;
