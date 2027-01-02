@@ -2520,4 +2520,30 @@ dialog::backdrop {
   .project-sidebar:has(.project-notes-editor.expanded) .project-list {
     overflow:visible;
   }
+  .project-sidebar:has(.project-notes-editor.expanded) .project-sidebar-header,
+  .project-sidebar:has(.project-notes-editor.expanded) .project-new-button,
+  .project-sidebar:has(.project-notes-editor.expanded) .project-closed-wrap,
+  .project-sidebar:has(.project-notes-editor.expanded) .project-sidebar-footnote,
+  .project-sidebar:has(.project-notes-editor.expanded) .project-nav-actions,
+  .project-sidebar:has(.project-notes-editor.expanded) .project-resource-list,
+  .project-sidebar:has(.project-notes-editor.expanded) .project-add-notebook,
+  .project-sidebar:has(.project-notes-editor.expanded) .project-tool-heading {
+    display:none;
+  }
+  .project-sidebar:has(.project-notes-editor.expanded) .project-nav-group:not(:has(.project-notes-editor.expanded)),
+  .project-sidebar:has(.project-notes-editor.expanded) .project-note-pages:not(:has(.project-notes-editor.expanded)),
+  .project-sidebar:has(.project-notes-editor.expanded) .project-notebook-row:not(:has(+ .project-note-pages .project-notes-editor.expanded)) {
+    display:none;
+  }
+  .project-sidebar:has(.project-notes-editor.expanded) .project-notes-block {
+    padding-left:0;
+  }
+  .project-sidebar:has(.project-notes-editor.expanded) .project-note-pages {
+    margin:0;
+    padding:0;
+    border:0;
+  }
+  .project-notes-editor.expanded .project-note-content-input {
+    min-height:65vh;
+  }
 }
