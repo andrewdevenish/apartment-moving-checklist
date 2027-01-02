@@ -21,11 +21,15 @@
     </header>
 
     <section class="note-page-card">
+      <div class="note-page-tabs-wrap">
+        <span class="note-field-label">NOTEBOOK PAGES</span>
+        <div class="note-page-tabs" id="notePageTabs" role="tablist" aria-label="Notebook pages"></div>
+      </div>
       <label class="note-field-label" for="notePageTitle">Page title</label>
       <input id="notePageTitle" class="note-page-title" maxlength="80" placeholder="Page title" disabled>
       <label class="note-field-label" for="notePageContent">Your notes</label>
       <textarea id="notePageContent" class="note-page-content" maxlength="20000" placeholder="Start writing…" disabled></textarea>
-      <p class="note-page-hint">Changes save automatically. Notes are private to your account and are not part of a shared checklist.</p>
+      <p class="note-page-hint">Changes save automatically. All pages in this notebook are available from the tabs above.</p>
     </section>
   </main>
   <script type="module" src="./js/note-page.js"></script>
