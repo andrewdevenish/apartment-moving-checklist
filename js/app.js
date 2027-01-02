@@ -475,6 +475,12 @@ function notebookResource(project, notebookId) {
 
 function makeNotePageUrl(projectId, notebookId, pageId, sharedProject = false) {
   const url = new URL("./note.html", location.href);
+  if (
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    url.origin !== location.origin
+  ) {
+    throw new Error("Notebook pages can only be opened on this website.");
+  }
   url.searchParams.set("project", projectId);
   url.searchParams.set("notebook", notebookId);
   url.searchParams.set("page", pageId);
