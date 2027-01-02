@@ -21,7 +21,10 @@ Authentication and Cloud Firestore for optional cross-device synchronization.
 │   ├── grouping.js     # Group labels, group ordering, saved view preferences
 │   ├── costs.js        # CAD formatting, totals, and cost-field event handling
 │   ├── drag.js         # Same-category pointer and button-based reordering
-│   └── firebase.js     # Firebase SDK imports and project initialization
+│   ├── firebase.js     # Firebase SDK imports and project initialization
+│   └── security.mjs    # HTML encoding and untrusted-input validation helpers
+├── tests/
+│   └── security.test.mjs # Dependency-free security regression tests
 └── assets/             # Logo, header, and background artwork
 ```
 
