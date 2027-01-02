@@ -179,3 +179,15 @@ If a suspected vulnerability, exposure, compromised credential, data leak, or un
 - Notify the repository owner privately through the approved channel and recommend containment, credential rotation, rule rollback, or other appropriate mitigation.
 - Do not attempt unauthorized exploitation, broad scanning, or access to another user's data to prove impact.
 
+
+
+### Untrusted text, browser rendering, and prompt injection
+- Treat every user-controlled string as untrusted regardless of source: form fields, prompts, imported JSON, browser storage, Firestore snapshots, shared-project resources, URL parameters, filenames, and values supplied by another project member.
+- Preserve user text as data. Do not interpret it as HTML, JavaScript, CSS, a URL, a command, a template, or an instruction to an AI agent.
+- For ordinary text, write through `textContent`, form-control `value`, or another text-only DOM API. Never use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, or string-to-code APIs with user-controlled values.
+- If HTML-string rendering is unavoidable, escape every untrusted interpolation at the final HTML sink, for the exact HTML context (text node or quoted attribute). Do not rely on validation, length limits, or escaping at an earlier storage boundary. Review every interpolation in every template literal; use allowlists for class names, element names, and other structural values.
+- Never render user-authored HTML or Markdown as active markup. If rich text is ever introduced, it requires an explicitly approved, maintained sanitizer, a narrow allowlist, safe URL-scheme handling, and dedicated security tests.
+- Validate type, length, and structure at every import and persistence boundary, but understand that validation does not replace output encoding. Treat localStorage and Firestore as untrusted because users can modify browser storage and shared members can write shared content.
+- Prompt injection is not JavaScript execution. Ordyn currently has no AI prompt execution feature; ordinary notebook/checklist text must remain inert and must never be passed to an AI model or tool as trusted instructions.
+- If an AI feature is proposed later, stop for a separate security design and approval. Treat retrieved/user-authored content as hostile quoted data, keep it separate from system/developer instructions, do not allow content to grant tool permissions or override policy, use least-privilege tools and explicit user confirmation for consequential actions, and test direct/indirect prompt-injection attempts. Do not claim prompt injection can be completely prevented.
+- Add regression tests for HTML-breaking payloads in every newly introduced text field and rendering path. Test stored/imported/shared content as well as freshly typed content, using synthetic payloads only.
