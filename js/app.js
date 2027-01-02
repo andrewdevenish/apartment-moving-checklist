@@ -1018,7 +1018,8 @@ function renderWorkspaceTabs() {
             const isExpanded = selectedNote?.projectId === project.id &&
               selectedNote?.notebookId === resource.sourceId;
             const notebook = notebookCache.get(resource.sourceId);
-            const activePage = notebook?.pages.find(page => page.id === selectedNote?.pageId) || notebook?.pages[0];
+            const activePage = notebook?.pages.find(page => page.id === selectedNote?.pageId) ||
+              (selectedNote?.notebookId === resource.sourceId && selectedNote.pageId === null ? null : notebook?.pages[0]);
             const pagesHtml = isExpanded && notebook ? `
               <div class="project-note-pages">
                 <div class="project-note-pages-heading">PAGES</div>
@@ -1164,7 +1165,8 @@ function renderWorkspaceTabs() {
         try {
           if (saveState) await flushNotebookSave(notebookId, saveState);
           if (selectedNote?.notebookId === notebookId && selectedNote.pageId === button.dataset.closeNotePage) {
-            selectedNote = null;
+            // Keep the notebook expanded; a null pageId closes only its editor.
+            selectedNote = { ...selectedNote, pageId: null };
           }
           renderWorkspaceTabs();
         } catch (error) {
