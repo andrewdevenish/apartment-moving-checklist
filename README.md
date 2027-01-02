@@ -93,7 +93,8 @@ Checklists and notebooks in a shared project are collaboratively editable by
 all members, including checklist items, costs, notes, and notebook pages. The
 full-page `note.html` notebook hub shows every page as a tab and opens directly
 on the selected page. It uses the same private or shared notebook resource as
-the sidebar editor, so edits continue to synchronize across both views. Older shared-checklist records remain supported for existing
+the sidebar editor, so edits continue to synchronize across both views.
+Older shared-checklist records remain supported for existing
 accounts, but new sharing is initiated from the project in the sidebar.
 
 Future tools must use the shared project resource contract: store the complete
