@@ -29,7 +29,7 @@ $("notePageContent").disabled = true;
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project") || "";
 const notebookId = params.get("notebook") || "";
-const pageId = params.get("page") || "";
+let activePageId = params.get("page") || "";
 const sharedPage = params.get("shared") === "1";
 
 let signedInUser = null;
@@ -53,7 +53,33 @@ function notebookRef(uid) {
 }
 
 function activePage() {
-  return notebook?.pages.find(page => page.id === pageId) || notebook?.pages[0] || null;
+  return notebook?.pages.find(page => page.id === activePageId) || notebook?.pages[0] || null;
+}
+
+function renderNotebookTabs() {
+  const tabs = $("notePageTabs");
+  if (!tabs || !notebook) return;
+  tabs.replaceChildren();
+  notebook.pages.forEach((page, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "note-page-tab" + (page.id === activePage()?.id ? " active" : "");
+    button.textContent = page.title || `Page ${index + 1}`;
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", String(page.id === activePage()?.id));
+    button.setAttribute("aria-controls", "notePageContent");
+    button.addEventListener("click", async () => {
+      if (page.id === activePageId) return;
+      try {
+        await flushPageSave();
+        activePageId = page.id;
+        renderNotebook();
+      } catch (error) {
+        setStatus("Could not switch pages: " + error.message, true);
+      }
+    });
+    tabs.append(button);
+  });
 }
 
 function renderNotebook() {
@@ -61,6 +87,7 @@ function renderNotebook() {
   const page = activePage();
   if (!page) return;
 
+  renderNotebookTabs();
   $("noteNotebookName").textContent = notebook.title;
   $("notePageTitle").value = page.title;
   $("notePageContent").value = page.content;
@@ -98,7 +125,7 @@ async function loadNotebook(user) {
   if (
     !isSafeDocumentId(projectId) ||
     !isSafeDocumentId(notebookId) ||
-    (pageId && !isSafeDocumentId(pageId))
+    (activePageId && !isSafeDocumentId(activePageId))
   ) {
     setStatus("This notebook link contains an invalid identifier.", true);
     return;
@@ -276,7 +303,7 @@ function queueSave() {
 $("notePageTitle").addEventListener("input", queueSave);
 $("notePageContent").addEventListener("input", queueSave);
 
-function flushPageSave() {
+async function flushPageSave() {
   if (!notebook || !loaded) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
@@ -287,13 +314,17 @@ function flushPageSave() {
     page.updatedAt = Date.now();
   }
   saveLocalProjectNotebook(notebook, signedInUser?.uid || null);
-  void saveNotebook().catch(error => setStatus("Could not save: " + error.message, true));
+  await saveNotebook();
 }
 
-$("notePageTitle").addEventListener("blur", flushPageSave);
-$("notePageContent").addEventListener("blur", flushPageSave);
+$("notePageTitle").addEventListener("blur", () => {
+  void flushPageSave().catch(error => setStatus("Could not save: " + error.message, true));
+});
+$("notePageContent").addEventListener("blur", () => {
+  void flushPageSave().catch(error => setStatus("Could not save: " + error.message, true));
+});
 window.addEventListener("pagehide", () => {
-  flushPageSave();
+  void flushPageSave().catch(error => setStatus("Could not save before closing: " + error.message, true));
   if (unsubscribe) unsubscribe();
 });
 
