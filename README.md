@@ -21,7 +21,10 @@ Authentication and Cloud Firestore for optional cross-device synchronization.
 │   ├── grouping.js     # Group labels, group ordering, saved view preferences
 │   ├── costs.js        # CAD formatting, totals, and cost-field event handling
 │   ├── drag.js         # Same-category pointer and button-based reordering
-│   └── firebase.js     # Firebase SDK imports and project initialization
+│   ├── firebase.js     # Firebase SDK imports and project initialization
+│   └── security.mjs    # HTML encoding and untrusted-input validation helpers
+├── tests/
+│   └── security.test.mjs # Dependency-free security regression tests
 └── assets/             # Logo, header, and background artwork
 ```
 
@@ -104,6 +107,7 @@ sharing must stop rather than silently omit that resource.
 
 - Serve the folder through a local web server when testing. Browser ES modules
   generally should not be opened directly using a `file://` URL.
+- Run the dependency-free security regression tests with `node --test tests/security.test.mjs` (Node.js 18 or later). These tests are regression checks, not proof of whole-application or production security.
 - Vercel preview hosts are treated as local-only sandboxes by the app.
 - Be careful when testing sign-in or cloud writes: the production Firebase
   project is separate from the static GitHub Pages files.

@@ -89,6 +89,13 @@ import {
 
 import { createDragController } from "./drag.js";
 
+import {
+  escapeHtml,
+  MAX_CHECKLIST_BACKUP_BYTES,
+  MAX_CHECKLIST_CATEGORY_LENGTH,
+  validateChecklistBackup
+} from "./security.mjs";
+
 import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, sharedProjectResourcesRef, sharedProjectResourceRef, createSharedProject, loadSharedProject, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
 
 // -----------------------------------------------------------------------------
@@ -97,13 +104,7 @@ import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, share
 
 const $ = id => document.getElementById(id);
 
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;"
-}[character]));
+
 
 let data = loadChecklist();
 
@@ -474,6 +475,12 @@ function notebookResource(project, notebookId) {
 
 function makeNotePageUrl(projectId, notebookId, pageId, sharedProject = false) {
   const url = new URL("./note.html", location.href);
+  if (
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    url.origin !== location.origin
+  ) {
+    throw new Error("Notebook pages can only be opened on this website.");
+  }
   url.searchParams.set("project", projectId);
   url.searchParams.set("notebook", notebookId);
   url.searchParams.set("page", pageId);
@@ -961,7 +968,7 @@ function renderWorkspaceTabs() {
                   class="project-resource-select"
                   type="button"
                   data-select-checklist="${escapeHtml(entry.id)}"
-                  data-kind="${entry.kind}"
+                  data-kind="${escapeHtml(entry.kind)}"
                   data-project-id="${escapeHtml(entry.projectId || project.sharedProjectId || "")}"
                   aria-current="${isActive ? "page" : "false"}"
                   title="${kindLabel} checklist · ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
@@ -974,7 +981,7 @@ function renderWorkspaceTabs() {
                   class="project-resource-move"
                   type="button"
                   data-move-project-checklist="${escapeHtml(entry.id)}"
-                  data-kind="${entry.kind}"
+                  data-kind="${escapeHtml(entry.kind)}"
                   aria-label="Move ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)} to another project"
                   title="${entry.kind === "project" ? "A shared project resource stays inside its shared project" : "Move to another project"}"
                   ${entry.kind === "project" ? "disabled" : ""}
@@ -983,7 +990,7 @@ function renderWorkspaceTabs() {
                   class="project-resource-close"
                   type="button"
                   data-close-project-checklist="${escapeHtml(entry.id)}"
-                  data-kind="${entry.kind}"
+                  data-kind="${escapeHtml(entry.kind)}"
                   aria-label="Close ${escapeHtml(entry.name || DEFAULT_CHECKLIST_NAME)}"
                   title="Close checklist"
                 >×</button>
@@ -1207,6 +1214,8 @@ function renderWorkspaceTabs() {
         // after the latest sidebar changes have reached Firestore.
         const popup = window.open("about:blank", "_blank", "popup=yes,width=900,height=760,resizable=yes,scrollbars=yes");
         if (!popup) return notify("Your browser blocked the pop-out window. Allow pop-ups for this site and try again.");
+        // A pop-out must not retain a reference to the page containing private project data.
+        popup.opener = null;
         void flushNotebookSave(notebookId, saveState).then(() => {
           const project = projectStore.projects.find(entry => entry.id === projectId);
           popup.location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
@@ -1244,8 +1253,8 @@ function renderWorkspaceTabs() {
                 <span class="closed-checklist-stats">Loading checklist details…</span>
               </div>
               <div class="closed-checklist-actions">
-                <button class="btn" type="button" data-reopen-tab="${escapeHtml(entry.id)}" data-kind="${entry.kind}">Reopen</button>
-                <button class="btn closed-delete" type="button" data-delete-tab="${escapeHtml(entry.id)}" data-kind="${entry.kind}">${removeLabel}</button>
+                <button class="btn" type="button" data-reopen-tab="${escapeHtml(entry.id)}" data-kind="${escapeHtml(entry.kind)}">Reopen</button>
+                <button class="btn closed-delete" type="button" data-delete-tab="${escapeHtml(entry.id)}" data-kind="${escapeHtml(entry.kind)}">${removeLabel}</button>
               </div>
             </div>
           `;
@@ -3173,6 +3182,9 @@ $("addCategory").onclick = () => {
 
   const category = enteredName.trim();
   if (!category) return;
+  if (category.length > MAX_CHECKLIST_CATEGORY_LENGTH) {
+    return notify(`Category names must be ${MAX_CHECKLIST_CATEGORY_LENGTH} characters or fewer.`);
+  }
 
   const existingOption = [...$("icat").options].find(option =>
     option.value.toLocaleLowerCase() === category.toLocaleLowerCase()
@@ -3255,15 +3267,12 @@ $("file").onchange = async event => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const backup = JSON.parse(await file.text());
-    const importedItems = Array.isArray(backup) ? backup : backup.items;
-
-    if (
-      !Array.isArray(importedItems) ||
-      !importedItems.every(item => item && typeof item.name === "string")
-    ) {
-      throw new Error("Invalid checklist backup");
+    if (file.size > MAX_CHECKLIST_BACKUP_BYTES) {
+      throw new Error("The backup file is too large.");
     }
+
+    const backup = JSON.parse(await file.text());
+    const importedItems = validateChecklistBackup(backup, file.size);
 
     const confirmed = confirm(
       `Replace your current ${data.length}-item checklist with the ${importedItems.length}-item backup?`
