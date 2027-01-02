@@ -104,6 +104,7 @@ sharing must stop rather than silently omit that resource.
 
 - Serve the folder through a local web server when testing. Browser ES modules
   generally should not be opened directly using a `file://` URL.
+- Run the dependency-free security regression tests with `node --test tests/security.test.mjs` (Node.js 18 or later). These tests are regression checks, not proof of whole-application or production security.
 - Vercel preview hosts are treated as local-only sandboxes by the app.
 - Be careful when testing sign-in or cloud writes: the production Firebase
   project is separate from the static GitHub Pages files.
