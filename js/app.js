@@ -504,7 +504,7 @@ function queueNotebookSave(notebookId, statusElement) {
   notebookSaveTimers.set(notebookId, timer);
 }
 
-/** Save immediately when leaving the editor, including before opening a pop-out. */
+/** Save immediately when leaving the editor, including before opening the full notebook page. */
 async function flushNotebookSave(notebookId, statusElement) {
   const timer = notebookSaveTimers.get(notebookId);
   if (timer) clearTimeout(timer);
