@@ -582,6 +582,7 @@ function resetNotebookContext(owner) {
   notebookCacheOwner = owner;
   selectedNote = null;
   expandedNotebookEditorId = null;
+  expandedNotebookEditorLeft = null;
 }
 
 function closeProjectSidebarOnMobile() {
