@@ -1208,6 +1208,8 @@ function renderWorkspaceTabs() {
         // after the latest sidebar changes have reached Firestore.
         const popup = window.open("about:blank", "_blank", "popup=yes,width=900,height=760,resizable=yes,scrollbars=yes");
         if (!popup) return notify("Your browser blocked the pop-out window. Allow pop-ups for this site and try again.");
+        // A pop-out must not retain a reference to the page containing private project data.
+        popup.opener = null;
         void flushNotebookSave(notebookId, saveState).then(() => {
           const project = projectStore.projects.find(entry => entry.id === projectId);
           popup.location.href = makeNotePageUrl(projectId, notebookId, page.id, Boolean(project?.sharedProjectId));
