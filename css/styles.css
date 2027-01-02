@@ -2602,3 +2602,11 @@ body:has(.project-notes-editor.expanded) .app-layout > .wrap {
     min-height:65vh;
   }
 }
+
+
+/* Let the fixed editor panel extend beyond the sidebar's normal scroll frame. */
+@media(min-width:761px) {
+  .project-sidebar:has(.project-notes-editor.expanded) {
+    overflow:visible;
+  }
+}
