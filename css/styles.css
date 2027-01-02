@@ -2148,6 +2148,13 @@ dialog::backdrop {
   text-align:left;
   cursor:pointer;
 }
+.project-note-page-chevron {
+  width:11px;
+  flex:0 0 11px;
+  color:#91aecb;
+  font-size:12px;
+  text-align:center;
+}
 .project-note-page-select span:last-child {
   overflow:hidden;
   text-overflow:ellipsis;
@@ -2157,28 +2164,14 @@ dialog::backdrop {
 .project-note-page-select:hover {
   color:#fff;
 }
+.project-note-page-select:hover .project-note-page-chevron,
+.project-note-page-row.active .project-note-page-chevron {
+  color:#c5e6ff;
+}
 .project-note-page-delete {
   width:21px;
   flex:0 0 21px;
   opacity:.6;
-}
-.project-note-page-close {
-  display:inline-flex;
-  width:22px;
-  height:22px;
-  flex:0 0 22px;
-  align-items:center;
-  justify-content:center;
-  margin:0 2px 0 0;
-  padding:0 0 2px;
-  border:1px solid transparent;
-  border-radius:6px;
-  color:#7897b5;
-  background:transparent;
-  font:600 15px/1 system-ui,-apple-system,Segoe UI,sans-serif;
-  opacity:.45;
-  cursor:pointer;
-  transition:color .16s ease,background .16s ease,border-color .16s ease,opacity .16s ease;
 }
 .project-note-page-row:hover .project-note-page-delete,
 .project-note-page-delete:focus-visible {
