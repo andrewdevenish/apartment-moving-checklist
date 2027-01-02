@@ -2007,40 +2007,6 @@ dialog::backdrop {
 .project-list {
   flex:1 1 auto;
 }
-@media(min-width:761px) and (max-width:950px) {
-  .project-notes-editor.expanded {
-    left:260px;
-    width:calc(100vw - 280px);
-    max-width:calc(100vw - 280px);
-  }
-}
-@media(max-width:760px) {
-  .project-sidebar:has(.project-notes-editor.expanded) {
-    width:100vw;
-    max-width:100vw;
-  }
-  .project-notes-editor.expanded {
-    position:relative;
-    z-index:2;
-    top:auto;
-    left:auto;
-    width:100%;
-    max-width:none;
-    height:auto;
-    max-height:none;
-    margin:7px 0 4px;
-    overflow:visible;
-    resize:none;
-    box-shadow:0 12px 32px rgba(0,0,0,.3);
-  }
-  .project-notes-editor.expanded .project-note-content-input {
-    min-height:58vh;
-    max-height:none;
-  }
-  .project-sidebar:has(.project-notes-editor.expanded) .project-list {
-    overflow:visible;
-  }
-}
 @media(max-width:760px) {
   .project-sidebar.collapsed {
     align-items:stretch;
@@ -2518,4 +2484,40 @@ dialog::backdrop {
   .note-page-card { padding:16px; }
   .note-page-title { font-size:21px; }
   .note-page-content { min-height:65vh; }
+}
+
+/* Responsive overrides follow the base expanded-editor rules intentionally. */
+@media(min-width:761px) and (max-width:950px) {
+  .project-notes-editor.expanded {
+    left:260px;
+    width:calc(100vw - 280px);
+    max-width:calc(100vw - 280px);
+  }
+}
+@media(max-width:760px) {
+  .project-sidebar:has(.project-notes-editor.expanded) {
+    width:100vw;
+    max-width:100vw;
+  }
+  .project-notes-editor.expanded {
+    position:relative;
+    z-index:2;
+    top:auto;
+    left:auto;
+    width:100%;
+    max-width:none;
+    height:auto;
+    max-height:none;
+    margin:7px 0 4px;
+    overflow:visible;
+    resize:none;
+    box-shadow:0 12px 32px rgba(0,0,0,.3);
+  }
+  .project-notes-editor.expanded .project-note-content-input {
+    min-height:58vh;
+    max-height:none;
+  }
+  .project-sidebar:has(.project-notes-editor.expanded) .project-list {
+    overflow:visible;
+  }
 }
