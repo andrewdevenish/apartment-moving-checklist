@@ -3319,7 +3319,12 @@ $("authDialog").addEventListener("cancel", event => event.preventDefault());
 function showRequiredSignIn(message = "") {
   const dialog = $("authDialog");
   if (message) $("authDialogMessage").textContent = message;
-  if (!dialog.open) dialog.showModal();
+
+  // The dialog is open in the initial HTML as a fail-safe, so credentials are
+  // visible even if module loading or Firebase initialization is delayed.
+  // Upgrade that non-modal initial state to the normal modal once JS is ready.
+  if (dialog.open) dialog.close();
+  dialog.showModal();
 }
 $("authForm").onsubmit = async event => {
   event.preventDefault();
