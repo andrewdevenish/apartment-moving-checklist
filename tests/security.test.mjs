@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+
 import {
   MAX_CHECKLIST_BACKUP_BYTES,
   MAX_CHECKLIST_BACKUP_ITEMS,
@@ -22,10 +23,10 @@ test("HTML escaping neutralizes common markup and attribute-breaking payloads", 
 
   for (const payload of payloads) {
     const escaped = escapeHtml(payload);
-    assert.equal(escaped.includes("<"), false, `unescaped less-than sign in: ${payload}`);
-    assert.equal(escaped.includes(">"), false, `unescaped greater-than sign in: ${payload}`);
-    assert.equal(escaped.includes('"'), false, `unescaped double quote in: ${payload}`);
-    assert.equal(escaped.includes("'"), false, `unescaped single quote in: ${payload}`);
+    assert.equal(escaped.includes("<"), false, "unescaped less-than sign");
+    assert.equal(escaped.includes(">"), false, "unescaped greater-than sign");
+    assert.equal(escaped.includes('"'), false, "unescaped double quote");
+    assert.equal(escaped.includes("'"), false, "unescaped single quote");
   }
 
   assert.equal(
@@ -108,7 +109,7 @@ test("checklist backups reject oversized files, lists, and malformed fields", ()
 });
 
 test("application code has no unreviewed executable sinks and keeps the HTML sink set bounded", () => {
-  const jsFiles = readdirSync(jsDirectory).filter(name => /\\.m?js$/.test(name));
+  const jsFiles = readdirSync(jsDirectory).filter(name => /\.m?js$/.test(name));
   const htmlSinkFiles = [];
   let appHtmlSinkCount = 0;
 
@@ -117,7 +118,7 @@ test("application code has no unreviewed executable sinks and keeps the HTML sin
     assert.doesNotMatch(
       source,
       /\beval\s*\(|\bnew\s+Function\b|\bdocument\.write\s*\(|\.insertAdjacentHTML\s*\(|\.outerHTML\s*=/,
-      `Review executable/HTML sink in js/${fileName}`
+      "Review executable/HTML sink in js/" + fileName
     );
 
     const sinkCount = (source.match(/\.innerHTML\s*=/g) || []).length;
@@ -132,12 +133,15 @@ test("application code has no unreviewed executable sinks and keeps the HTML sin
   const appSource = readFileSync(new URL("app.js", jsDirectory), "utf8");
   assert.match(appSource, /\.\/security\.mjs/);
   assert.match(appSource, /validateChecklistBackup\(backup, file\.size\)/);
-  assert.match(appSource, /escapeHtml/);\n  assert.equal((appSource.match(/data-kind="\\$\\{escapeHtml\\(/g) || []).length, 5);
+  assert.match(appSource, /escapeHtml/);
   assert.match(appSource, /url\.origin !== location\.origin/);
   assert.match(appSource, /url\.protocol !== "https:"/);
   assert.match(appSource, /popup\.opener\s*=\s*null/);
+  const escapedKindAttributePrefix = "data-kind=\"" + "$" + "{escapeHtml(";
+  assert.equal(appSource.split(escapedKindAttributePrefix).length - 1, 5);
 
   const notePageSource = readFileSync(new URL("note-page.js", jsDirectory), "utf8");
   assert.match(notePageSource, /isSafeDocumentId\(projectId\)/);
   assert.match(notePageSource, /isSafeDocumentId\(notebookId\)/);
+  assert.match(notePageSource, /isSafeDocumentId\(pageId\)/);
 });
