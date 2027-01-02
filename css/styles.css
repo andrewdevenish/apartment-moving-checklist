@@ -2128,7 +2128,9 @@ dialog::backdrop {
   min-width:0;
   border-radius:6px;
 }
-.project-note-page-row.active {
+.project-note-page-row.active,
+.project-note-page-row:not(.active):hover,
+.project-note-page-row:not(.active):focus-within {
   background:rgba(162,226,255,.13);
 }
 .project-note-page-select {
@@ -2144,7 +2146,7 @@ dialog::backdrop {
   color:#c5d8eb;
   background:transparent;
   font:inherit;
-  font-size:10px;
+  font-size:12px;
   text-align:left;
   cursor:pointer;
 }
