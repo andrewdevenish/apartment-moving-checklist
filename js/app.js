@@ -89,6 +89,13 @@ import {
 
 import { createDragController } from "./drag.js";
 
+import {
+  escapeHtml,
+  MAX_CHECKLIST_BACKUP_BYTES,
+  MAX_CHECKLIST_CATEGORY_LENGTH,
+  validateChecklistBackup
+} from "./security.mjs";
+
 import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, sharedProjectResourcesRef, sharedProjectResourceRef, createSharedProject, loadSharedProject, createHousehold, createInvite, acceptInvite, mergeItems } from "./workspaces.js";
 
 // -----------------------------------------------------------------------------
@@ -97,13 +104,7 @@ import { WORKSPACE_STORAGE_KEY, memberRef, checklistRef, sharedProjectRef, share
 
 const $ = id => document.getElementById(id);
 
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;"
-}[character]));
+
 
 let data = loadChecklist();
 
@@ -3173,6 +3174,9 @@ $("addCategory").onclick = () => {
 
   const category = enteredName.trim();
   if (!category) return;
+  if (category.length > MAX_CHECKLIST_CATEGORY_LENGTH) {
+    return notify(`Category names must be ${MAX_CHECKLIST_CATEGORY_LENGTH} characters or fewer.`);
+  }
 
   const existingOption = [...$("icat").options].find(option =>
     option.value.toLocaleLowerCase() === category.toLocaleLowerCase()
@@ -3255,15 +3259,12 @@ $("file").onchange = async event => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const backup = JSON.parse(await file.text());
-    const importedItems = Array.isArray(backup) ? backup : backup.items;
-
-    if (
-      !Array.isArray(importedItems) ||
-      !importedItems.every(item => item && typeof item.name === "string")
-    ) {
-      throw new Error("Invalid checklist backup");
+    if (file.size > MAX_CHECKLIST_BACKUP_BYTES) {
+      throw new Error("The backup file is too large.");
     }
+
+    const backup = JSON.parse(await file.text());
+    const importedItems = validateChecklistBackup(backup, file.size);
 
     const confirmed = confirm(
       `Replace your current ${data.length}-item checklist with the ${importedItems.length}-item backup?`
