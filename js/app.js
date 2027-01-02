@@ -1027,6 +1027,7 @@ function renderWorkspaceTabs() {
                     <button type="button" class="project-note-page-select" data-select-note-page="${escapeHtml(page.id)}" data-notebook-id="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}">
                       <span aria-hidden="true">▤</span><span>${escapeHtml(page.title)}</span>
                     </button>
+                    ${page.id === activePage?.id ? `<button type="button" class="project-note-page-close" data-close-note-page="${escapeHtml(page.id)}" data-notebook-id="${escapeHtml(resource.sourceId)}" aria-label="Close page ${escapeHtml(page.title)}" title="Close page">⌄</button>` : ""}
                     <button type="button" class="project-note-page-delete" data-delete-note-page="${escapeHtml(page.id)}" data-notebook-id="${escapeHtml(resource.sourceId)}" aria-label="Delete page ${escapeHtml(page.title)}" title="Delete page">×</button>
                   </div>
                 `).join("")}
@@ -1154,6 +1155,22 @@ function renderWorkspaceTabs() {
     });
     projectList.querySelectorAll("[data-add-note-page]").forEach(button => {
       button.onclick = () => void addNotebookPage(button.dataset.addNotePage);
+    });
+    projectList.querySelectorAll("[data-close-note-page]").forEach(button => {
+      button.onclick = async () => {
+        const notebookId = button.dataset.notebookId;
+        const editor = button.closest(".project-note-pages")?.querySelector(".project-notes-editor");
+        const saveState = editor?.querySelector("[data-note-save-state]");
+        try {
+          if (saveState) await flushNotebookSave(notebookId, saveState);
+          if (selectedNote?.notebookId === notebookId && selectedNote.pageId === button.dataset.closeNotePage) {
+            selectedNote = null;
+          }
+          renderWorkspaceTabs();
+        } catch (error) {
+          notify("The page could not be closed because its latest changes were not saved: " + error.message);
+        }
+      };
     });
     projectList.querySelectorAll("[data-delete-note-page]").forEach(button => {
       button.onclick = () => void deleteNotebookPage(button.dataset.notebookId, button.dataset.deleteNotePage);
