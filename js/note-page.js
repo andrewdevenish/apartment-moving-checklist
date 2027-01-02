@@ -291,6 +291,7 @@ function queueSave() {
   page.content = $("notePageContent").value.slice(0, 20000);
   page.updatedAt = Date.now();
   notebook.updatedAt = Date.now();
+  renderNotebookTabs();
   saveLocalProjectNotebook(notebook, signedInUser?.uid || null);
   setStatus("Saving…");
 
