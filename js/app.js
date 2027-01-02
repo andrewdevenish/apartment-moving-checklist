@@ -580,6 +580,7 @@ function resetNotebookContext(owner) {
   notebookBaseSnapshots.clear();
   notebookCacheOwner = owner;
   selectedNote = null;
+  expandedNotebookEditorId = null;
 }
 
 function closeProjectSidebarOnMobile() {
@@ -1891,6 +1892,7 @@ async function selectProjectNotebook(projectId, notebookId) {
 
   if (selectedNote?.notebookId === notebookId) {
     selectedNote = null;
+    expandedNotebookEditorId = null;
     renderWorkspaceTabs();
     return;
   }
