@@ -141,7 +141,8 @@ test("application code has no unreviewed executable sinks and keeps the HTML sin
   assert.equal(appSource.split(escapedKindAttributePrefix).length - 1, 5);
 
   const notePageSource = readFileSync(new URL("note-page.js", jsDirectory), "utf8");
-  assert.match(notePageSource, /PREVIEW_MODE,\s*auth/);\n  assert.match(notePageSource, /isSafeDocumentId\(projectId\)/);
+  assert.match(notePageSource, /PREVIEW_MODE,\s*auth/);
+  assert.match(notePageSource, /isSafeDocumentId\(projectId\)/);
   assert.match(notePageSource, /isSafeDocumentId\(notebookId\)/);
   assert.match(notePageSource, /isSafeDocumentId\(pageId\)/);
 });
