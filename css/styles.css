@@ -2609,4 +2609,9 @@ body:has(.project-notes-editor.expanded) .app-layout > .wrap {
   .project-sidebar:has(.project-notes-editor.expanded) {
     overflow:visible;
   }
+  .project-notes-editor.expanded {
+    right:18px;
+    width:auto;
+    max-width:none;
+  }
 }
