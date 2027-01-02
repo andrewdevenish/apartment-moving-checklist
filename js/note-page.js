@@ -1,5 +1,4 @@
 import {
-  PREVIEW_MODE,
   auth,
   db,
   doc,
@@ -8,6 +7,7 @@ import {
   runTransaction,
   onSnapshot,
   onAuthStateChanged,
+  signOut,
   serverTimestamp
 } from "./firebase.js";
 
@@ -287,10 +287,12 @@ window.addEventListener("pagehide", () => {
   if (unsubscribe) unsubscribe();
 });
 
-if (PREVIEW_MODE) {
-  void loadNotebook(null);
-} else {
-  onAuthStateChanged(auth, user => {
-    void loadNotebook(user);
-  });
-}
+const OWNER_UID = "hpAeTN9r4jfTBkTMa13CGOzKlze2";
+onAuthStateChanged(auth, async user => {
+  if (!user || user.uid !== OWNER_UID) {
+    if (user) { try { await signOut(auth); } catch { /* Redirect to sign-in. */ } }
+    location.replace("./index.html"); return;
+  }
+  document.body.style.visibility = "visible";
+  void loadNotebook(user);
+});

@@ -1,5 +1,5 @@
 import {
-  PREVIEW_MODE, auth, db, doc, collection, getDocs, getDoc, setDoc, deleteDoc,
+  auth, db, doc, collection, getDocs, getDoc, setDoc, deleteDoc,
   runTransaction, writeBatch, serverTimestamp, onAuthStateChanged, signOut,
   sendPasswordResetEmail, unlink, linkWithPopup, linkWithCredential, reauthenticateWithCredential,
   reauthenticateWithPopup, EmailAuthProvider, GoogleAuthProvider, deleteUser
@@ -116,22 +116,14 @@ function renderAccount(user) {
   status("Account settings loaded.");
 }
 
-if (PREVIEW_MODE) {
-  status("Preview sandbox: account management is disabled here. Return to the live GitHub Pages site to manage your account.", true);
-} else {
-  onAuthStateChanged(auth, async user => {
-    if (!user) {
-      renderAccount(null);
-      $("accountDetails").hidden = true;
-      $("googleCard").hidden = true;
-      $("passwordCard").hidden = true;
-      $("addPasswordCard").hidden = true;
-      $("signOutCard").hidden = true;
-      $("deleteCard").hidden = true;
-      return;
-    }
-
-    renderAccount(user);
+const OWNER_UID = "hpAeTN9r4jfTBkTMa13CGOzKlze2";
+onAuthStateChanged(auth, async user => {
+  if (!user || user.uid !== OWNER_UID) {
+    if (user) { try { await signOut(auth); } catch { /* Redirect to sign-in. */ } }
+    location.replace("./index.html"); return;
+  }
+  document.body.style.visibility = "visible";
+  renderAccount(user);
     try {
       const marker = await getDoc(doc(db, "users", user.uid, "account", "status"));
       if (marker.exists() && marker.data().deleted === true) {
@@ -143,8 +135,7 @@ if (PREVIEW_MODE) {
     } catch {
       status("Account details loaded, but the deletion status could not be checked. Try again when online.", true);
     }
-  });
-}
+});
 
 $("googleAction").addEventListener("click", async () => {
   const button = $("googleAction");

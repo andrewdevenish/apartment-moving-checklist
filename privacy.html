@@ -32,8 +32,8 @@
       <div class="privacy-summary">
         <strong>At a glance</strong>
         <ul>
-          <li>When you are signed out, your checklist is saved in your browser on that device.</li>
-          <li>When you sign in, your personal checklists and private projects are saved in Google Firebase. Every checklist, notebook, and other resource inside a shared project is available to that project’s members.</li>
+          <li>The application is currently restricted to one authorized account. Signed-out visitors cannot use the workspace.</li>
+          <li>The authorized account’s personal checklists and private projects are saved in Google Firebase. Existing shared-project data remains subject to the owner-only Firestore rules.</li>
           <li>The Service does not currently use advertising trackers, sell personal information, or run its own analytics.</li>
           <li>The site operator has administrator-level access to the Firebase project and may technically be able to access cloud-stored checklist information. The operator does not routinely inspect individual users’ lists.</li>
         </ul>
@@ -63,14 +63,12 @@
       <p><strong>Project sharing and invitations.</strong> When you share a project, the Service creates a separate shared copy of that project. The copy contains the project name and its supported resource content, including checklist items, statuses, quantities, costs, notes, notebook page titles, and notebook text. Members of that shared project can view and edit its contents. The original project and source records remain in their existing locations. Project invitations include a secret token, the creating account, project identifier, and creation, expiry, and redemption information. Invitations are single-use and valid for seven days. A shared project supports up to ten members, including its owner. Treat invitation links as private and send them only to intended members. Older shared checklists remain supported separately for existing users.</p>
 
       <p><strong>Browser storage and preferences.</strong> When you use the Service, your browser
-        stores signed-out checklist content, notebook working copies, and certain app preferences,
-        such as the active checklist, selected workspace, project navigation, and display/grouping
-        choices. This uses browser storage (including localStorage), not a separate account database.
-        Notebook working copies may remain in the browser after you sign out. When you sign in, this
-        browser normally remains signed in until you sign out. Anyone who can use your unlocked
-        browser profile may be able to see locally stored checklist or notebook information or use
-        an active signed-in session. Sign out on devices you share with other people, and clear that
-        browser's site data when you no longer want local copies retained.
+        stores checklist content, notebook working copies, and certain app preferences in browser
+        storage (including localStorage). Cached copies may remain in the browser after sign-out,
+        but the application now blocks signed-out visitors from opening the workspace. Anyone who
+        can use your unlocked browser profile may still be able to use an active authorized session
+        or inspect browser-local data. Sign out on shared devices and clear that browser's site data
+        when you no longer want local copies retained.
       </p>
 
       <p><strong>Private projects and notebooks.</strong> Projects can remain private to your account, and their resource references are stored in your private project index. Private notebooks are stored separately from checklist records. Each project supports up to three notebooks and each notebook supports up to ten pages. When signed in, private notebook content is stored in an account workspace record; when signed out, it is stored in this browser. <strong>Shared projects.</strong> When you choose Share on a private project, a separate shared project copy is created. Its project metadata and all supported resource documents are stored under the shared project’s household record. Every project member can read and edit the project’s checklists and notebooks, including notebook pages. A shared notebook is not private to the person who created it. The project owner can delete the entire shared project; members can leave; removing an individual checklist or notebook removes it for all project members.</p>
@@ -110,8 +108,9 @@
           for security purposes. See the
           <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages data-collection notice</a>
           and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement">GitHub Privacy Statement</a>.</li>
-        <li><strong>Google Firebase Authentication</strong> provides account creation and sign-in,
-          including the optional Google sign-in flow.</li>
+        <li><strong>Google Firebase Authentication</strong> provides sign-in through the existing
+          email/password and Google provider options. The application no longer displays account
+          registration and rejects any Firebase account other than the configured owner.</li>
         <li><strong>Google Cloud Firestore</strong> stores signed-in personal checklist and private project records, shared project metadata and resources, legacy shared-checklist records, and related account/workspace records.</li>
       </ul>
       <p>These providers process information to supply their services under their own terms and
@@ -154,9 +153,11 @@
       <h2>8. Security and administrator access</h2>
       <p>The website uses HTTPS, and Google states that Firebase encrypts data in transit and
         encrypts supported services, including Firebase Authentication and Cloud Firestore, at
-        rest. The application also uses Firebase Authentication and Firestore security rules to
-        control access. These safeguards reduce risk but cannot guarantee that information will
-        never be accessed, lost, or disclosed improperly.</p>
+        rest. The application checks the authorized Firebase user ID before displaying workspace
+        pages, and the source Firestore rules restrict every existing data path to that same ID.
+        The Firestore rules must still be published in Firebase Console before this backend
+        restriction is active. These safeguards reduce risk but cannot guarantee that information
+        will never be accessed, lost, or disclosed improperly.</p>
       <p><strong>Cloud checklist content is not end-to-end encrypted by this application.</strong>
         The site operator owns or administers the Firebase project and may technically be able
         to access cloud-stored records through the Firebase console or other privileged
