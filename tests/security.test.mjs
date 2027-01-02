@@ -108,7 +108,7 @@ test("checklist backups reject oversized files, lists, and malformed fields", ()
 });
 
 test("application code has no unreviewed executable sinks and keeps the HTML sink set bounded", () => {
-  const jsFiles = readdirSync(jsDirectory).filter(name => name.endsWith(".js"));
+  const jsFiles = readdirSync(jsDirectory).filter(name => /\\.m?js$/.test(name));
   const htmlSinkFiles = [];
   let appHtmlSinkCount = 0;
 
@@ -126,14 +126,13 @@ test("application code has no unreviewed executable sinks and keeps the HTML sin
   }
 
   assert.deepEqual(htmlSinkFiles, ["app.js"]);
-  // The current seven app.js sinks have been manually reviewed and must keep
-  // using escapeHtml for untrusted interpolations. A new sink requires review.
+  // Keep the reviewed innerHTML sink count stable so a new sink triggers review.
   assert.equal(appHtmlSinkCount, 7);
 
   const appSource = readFileSync(new URL("app.js", jsDirectory), "utf8");
   assert.match(appSource, /\.\/security\.mjs/);
   assert.match(appSource, /validateChecklistBackup\(backup, file\.size\)/);
-  assert.match(appSource, /escapeHtml/);
+  assert.match(appSource, /escapeHtml/);\n  assert.equal((appSource.match(/data-kind="\\$\\{escapeHtml\\(/g) || []).length, 5);
   assert.match(appSource, /url\.origin !== location\.origin/);
   assert.match(appSource, /url\.protocol !== "https:"/);
   assert.match(appSource, /popup\.opener\s*=\s*null/);
