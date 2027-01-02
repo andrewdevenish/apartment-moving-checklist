@@ -2234,15 +2234,61 @@ dialog::backdrop {
   position:fixed;
   z-index:1300;
   top:82px;
-  left:270px;
-  width:min(760px,calc(100vw - 294px));
-  max-width:calc(100vw - 294px);
-  height:calc(100vh - 104px);
-  max-height:calc(100vh - 104px);
+  right:18px;
+  left:calc(var(--notebook-editor-left, 298px));
+  width:auto;
+  max-width:none;
+  height:calc(100vh - 100px);
+  height:calc(100dvh - 100px);
+  max-height:none;
   margin:0;
   overflow:auto;
-  resize:horizontal;
-  box-shadow:0 18px 55px rgba(0,0,0,.48),0 0 0 1px rgba(162,226,255,.2);
+  resize:none;
+  border:1px solid rgba(162,226,255,.42);
+  border-radius:12px;
+  background:#071b33;
+  box-shadow:0 20px 65px rgba(0,0,0,.62),0 0 0 1px rgba(162,226,255,.12);
+}
+.project-notes-editor.expanded .project-note-resize-handle {
+  position:absolute;
+  z-index:3;
+  top:0;
+  bottom:0;
+  left:0;
+  width:16px;
+  padding:0;
+  border:0;
+  border-right:1px solid rgba(162,226,255,.2);
+  border-radius:11px 0 0 11px;
+  background:rgba(162,226,255,.035);
+  cursor:col-resize;
+  touch-action:none;
+}
+.project-notes-editor.expanded .project-note-resize-handle::after {
+  content:"";
+  position:absolute;
+  top:50%;
+  left:6px;
+  width:3px;
+  height:54px;
+  border-radius:3px;
+  background:#7fa9ce;
+  transform:translateY(-50%);
+  opacity:.75;
+}
+.project-notes-editor.expanded .project-note-resize-handle:hover,
+.project-notes-editor.expanded .project-note-resize-handle:focus-visible {
+  background:rgba(162,226,255,.12);
+  outline:2px solid #a2e2ff;
+  outline-offset:-3px;
+}
+.project-notes-editor.expanded .project-note-title-input,
+.project-notes-editor.expanded .project-note-content-input {
+  background:#102b4a;
+}
+body:has(.project-notes-editor.expanded) .app-layout > .wrap {
+  visibility:hidden;
+  pointer-events:none;
 }
 .project-notes-editor.expanded .project-note-content-input {
   min-height:calc(100vh - 300px);
@@ -2496,22 +2542,31 @@ dialog::backdrop {
 }
 @media(max-width:760px) {
   .project-sidebar:has(.project-notes-editor.expanded) {
+    z-index:1300;
     width:100vw;
     max-width:100vw;
+    border-radius:0;
   }
   .project-notes-editor.expanded {
     position:relative;
     z-index:2;
     top:auto;
+    right:auto;
     left:auto;
     width:100%;
     max-width:none;
-    height:auto;
+    height:calc(100dvh - 36px);
+    min-height:520px;
     max-height:none;
-    margin:7px 0 4px;
-    overflow:visible;
+    margin:0;
+    overflow:auto;
     resize:none;
-    box-shadow:0 12px 32px rgba(0,0,0,.3);
+    border-radius:10px;
+    background:#071b33;
+    box-shadow:0 12px 32px rgba(0,0,0,.42);
+  }
+  .project-notes-editor.expanded .project-note-resize-handle {
+    display:none;
   }
   .project-notes-editor.expanded .project-note-content-input {
     min-height:58vh;
