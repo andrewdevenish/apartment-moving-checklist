@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-
 import {
   MAX_CHECKLIST_BACKUP_BYTES,
   MAX_CHECKLIST_BACKUP_ITEMS,
@@ -11,7 +9,6 @@ import {
   validateChecklistBackup
 } from "../js/security.mjs";
 
-const projectRoot = new URL("../", import.meta.url);
 const jsDirectory = new URL("../js/", import.meta.url);
 
 test("HTML escaping neutralizes common markup and attribute-breaking payloads", () => {
@@ -137,9 +134,11 @@ test("application code has no unreviewed executable sinks and keeps the HTML sin
   assert.match(appSource, /\.\/security\.mjs/);
   assert.match(appSource, /validateChecklistBackup\(backup, file\.size\)/);
   assert.match(appSource, /escapeHtml/);
+  assert.match(appSource, /url\.origin !== location\.origin/);
+  assert.match(appSource, /url\.protocol !== "https:"/);
+  assert.match(appSource, /popup\.opener\s*=\s*null/);
 
   const notePageSource = readFileSync(new URL("note-page.js", jsDirectory), "utf8");
   assert.match(notePageSource, /isSafeDocumentId\(projectId\)/);
   assert.match(notePageSource, /isSafeDocumentId\(notebookId\)/);
-  assert.match(notePageSource, /popup\.opener\s*=\s*null/);
 });
