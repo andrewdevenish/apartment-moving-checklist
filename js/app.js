@@ -183,6 +183,7 @@ let projectSidebarCollapsed = localStorage.getItem(PROJECT_SIDEBAR_COLLAPSED_KEY
 // Notebook text is stored separately from project metadata and checklist data.
 let selectedNote = null;
 let expandedNotebookEditorId = null;
+let expandedNotebookEditorLeft = null;
 let notebookCache = new Map();
 let notebookCacheOwner = null;
 const notebookLoadPromises = new Map();
@@ -1038,6 +1039,7 @@ function renderWorkspaceTabs() {
                 </button>
                 ${activePage ? `
                   <div class="project-notes-editor ${expandedNotebookEditorId === resource.sourceId ? "expanded" : ""}" data-notebook-id="${escapeHtml(resource.sourceId)}" data-page-id="${escapeHtml(activePage.id)}">
+                    ${expandedNotebookEditorId === resource.sourceId ? '<button type="button" class="project-note-resize-handle" data-resize-note-editor role="separator" aria-orientation="vertical" aria-label="Resize notebook workspace" aria-valuemin="380" aria-valuenow="760" aria-valuemax="1600" title="Drag to resize notebook workspace"></button>' : ""}
                     <div class="project-notes-editor-heading">
                       <span>EDITING PAGE</span>
                       <span class="project-note-save-state" data-note-save-state>Saved</span>
@@ -1218,6 +1220,7 @@ function renderWorkspaceTabs() {
       contentInput.addEventListener("blur", () => flushNotebookSave(notebookId, saveState));
       editor.querySelector("[data-expand-note-editor]").onclick = () => {
         expandedNotebookEditorId = expandedNotebookEditorId === notebookId ? null : notebookId;
+        if (!expandedNotebookEditorId) expandedNotebookEditorLeft = null;
         renderWorkspaceTabs();
       };
       editor.querySelector("[data-open-note-page]").onclick = async () => {
@@ -1232,11 +1235,43 @@ function renderWorkspaceTabs() {
           notify("The notebook could not be saved before opening it: " + error.message);
         }
       };
-      if (editor.classList.contains("expanded") && !window.matchMedia("(max-width: 760px)").matches) {
+      const resizeHandle = editor.querySelector("[data-resize-note-editor]");
+      if (editor.classList.contains("expanded") && !window.matchMedia("(max-width: 760px)").matches && resizeHandle) {
         const sidebarRight = $("projectSidebar")?.getBoundingClientRect().right || 258;
-        const left = Math.min(sidebarRight + 12, window.innerWidth - 320);
-        editor.style.left = `${left}px`;
-        editor.style.width = `${Math.max(320, Math.min(760, window.innerWidth - left - 24))}px`;
+        const minLeft = Math.ceil(sidebarRight + 8);
+        const maxLeft = Math.max(minLeft, window.innerWidth - 380);
+        if (!Number.isFinite(expandedNotebookEditorLeft)) {
+          expandedNotebookEditorLeft = minLeft;
+        }
+        const applyEditorLeft = left => {
+          const bounded = Math.max(minLeft, Math.min(maxLeft, left));
+          expandedNotebookEditorLeft = bounded;
+          editor.style.left = `${bounded}px`;
+          resizeHandle.setAttribute("aria-valuenow", String(Math.round(window.innerWidth - bounded - 18)));
+        };
+        applyEditorLeft(expandedNotebookEditorLeft);
+        resizeHandle.addEventListener("pointerdown", event => {
+          if (event.button !== 0 && event.pointerType !== "touch") return;
+          event.preventDefault();
+          resizeHandle.setPointerCapture(event.pointerId);
+          const move = pointerEvent => applyEditorLeft(pointerEvent.clientX);
+          const finish = pointerEvent => {
+            if (resizeHandle.hasPointerCapture(pointerEvent.pointerId)) {
+              resizeHandle.releasePointerCapture(pointerEvent.pointerId);
+            }
+            resizeHandle.removeEventListener("pointermove", move);
+            resizeHandle.removeEventListener("pointerup", finish);
+            resizeHandle.removeEventListener("pointercancel", finish);
+          };
+          resizeHandle.addEventListener("pointermove", move);
+          resizeHandle.addEventListener("pointerup", finish);
+          resizeHandle.addEventListener("pointercancel", finish);
+        });
+        resizeHandle.addEventListener("keydown", event => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          applyEditorLeft(expandedNotebookEditorLeft + (event.key === "ArrowLeft" ? -24 : 24));
+        });
       }
     }
 
@@ -1893,6 +1928,7 @@ async function selectProjectNotebook(projectId, notebookId) {
   if (selectedNote?.notebookId === notebookId) {
     selectedNote = null;
     expandedNotebookEditorId = null;
+    expandedNotebookEditorLeft = null;
     renderWorkspaceTabs();
     return;
   }
@@ -1903,6 +1939,7 @@ async function selectProjectNotebook(projectId, notebookId) {
   const notebook = await loadProjectNotebook(notebookId, resource.title);
   selectedNote = { projectId, notebookId, pageId: notebook.pages[0]?.id || null };
   expandedNotebookEditorId = null;
+  expandedNotebookEditorLeft = null;
   await saveProjectIndex();
   renderWorkspaceTabs();
 }
@@ -1936,6 +1973,7 @@ async function selectNotebookPage(projectId, notebookId, pageId) {
   if (!notebook.pages.some(page => page.id === pageId)) return;
   selectedNote = { projectId, notebookId, pageId };
   expandedNotebookEditorId = null;
+  expandedNotebookEditorLeft = null;
   activeProjectId = projectId;
   project.collapsed = false;
   renderWorkspaceTabs();
