@@ -1025,10 +1025,9 @@ function renderWorkspaceTabs() {
                 <div class="project-note-pages-heading">PAGES</div>
                 ${notebook.pages.map(page => `
                   <div class="project-note-page-row ${page.id === activePage?.id ? "active" : ""}">
-                    <button type="button" class="project-note-page-select" data-select-note-page="${escapeHtml(page.id)}" data-notebook-id="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}">
-                      <span aria-hidden="true">▤</span><span>${escapeHtml(page.title)}</span>
+                    <button type="button" class="project-note-page-select" data-select-note-page="${escapeHtml(page.id)}" data-notebook-id="${escapeHtml(resource.sourceId)}" data-project-id="${escapeHtml(project.id)}" aria-expanded="${page.id === activePage?.id}" aria-label="${page.id === activePage?.id ? "Close" : "Open"} page ${escapeHtml(page.title)}">
+                      <span class="project-note-page-chevron" aria-hidden="true">${page.id === activePage?.id ? "▾" : "▸"}</span><span>${escapeHtml(page.title)}</span>
                     </button>
-                    ${page.id === activePage?.id ? `<button type="button" class="project-note-page-close" data-close-note-page="${escapeHtml(page.id)}" data-notebook-id="${escapeHtml(resource.sourceId)}" aria-label="Close page ${escapeHtml(page.title)}" title="Close page">⌄</button>` : ""}
                     <button type="button" class="project-note-page-delete" data-delete-note-page="${escapeHtml(page.id)}" data-notebook-id="${escapeHtml(resource.sourceId)}" aria-label="Delete page ${escapeHtml(page.title)}" title="Delete page">×</button>
                   </div>
                 `).join("")}
@@ -1149,30 +1148,28 @@ function renderWorkspaceTabs() {
       button.onclick = () => void selectProjectNotebook(button.dataset.projectId, button.dataset.selectProjectNotebook);
     });
     projectList.querySelectorAll("[data-select-note-page]").forEach(button => {
-      button.onclick = () => void selectNotebookPage(button.dataset.projectId, button.dataset.notebookId, button.dataset.selectNotePage);
+      button.onclick = async () => {
+        const { projectId, notebookId, selectNotePage: pageId } = button.dataset;
+        if (selectedNote?.notebookId === notebookId && selectedNote.pageId === pageId) {
+          const editor = button.closest(".project-note-pages")?.querySelector(".project-notes-editor");
+          const saveState = editor?.querySelector("[data-note-save-state]");
+          try {
+            if (saveState) await flushNotebookSave(notebookId, saveState);
+            selectedNote = { ...selectedNote, pageId: null };
+            renderWorkspaceTabs();
+          } catch (error) {
+            notify("The page could not be closed because its latest changes were not saved: " + error.message);
+          }
+          return;
+        }
+        await selectNotebookPage(projectId, notebookId, pageId);
+      };
     });
     projectList.querySelectorAll("[data-add-project-notebook]").forEach(button => {
       button.onclick = () => void createNotebookForProject(button.dataset.addProjectNotebook);
     });
     projectList.querySelectorAll("[data-add-note-page]").forEach(button => {
       button.onclick = () => void addNotebookPage(button.dataset.addNotePage);
-    });
-    projectList.querySelectorAll("[data-close-note-page]").forEach(button => {
-      button.onclick = async () => {
-        const notebookId = button.dataset.notebookId;
-        const editor = button.closest(".project-note-pages")?.querySelector(".project-notes-editor");
-        const saveState = editor?.querySelector("[data-note-save-state]");
-        try {
-          if (saveState) await flushNotebookSave(notebookId, saveState);
-          if (selectedNote?.notebookId === notebookId && selectedNote.pageId === button.dataset.closeNotePage) {
-            // Keep the notebook expanded; a null pageId closes only its editor.
-            selectedNote = { ...selectedNote, pageId: null };
-          }
-          renderWorkspaceTabs();
-        } catch (error) {
-          notify("The page could not be closed because its latest changes were not saved: " + error.message);
-        }
-      };
     });
     projectList.querySelectorAll("[data-delete-note-page]").forEach(button => {
       button.onclick = () => void deleteNotebookPage(button.dataset.notebookId, button.dataset.deleteNotePage);
